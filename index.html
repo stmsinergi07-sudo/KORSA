@@ -257,6 +257,7 @@
             id: "mapel_mtk",
             nama: "Matematika",
             tipe: "Kustom",
+            tingkat: ["X", "XI", "XII"],
             jumlahPg: 25,
             bobotPg: 2.4,
             jumlahEssai: 5,
@@ -267,6 +268,7 @@
             id: "mapel_dkv",
             nama: "Desain Komunikasi Visual",
             tipe: "Produktif",
+            tingkat: ["XI", "XII"],
             jumlahPg: 0,
             bobotPg: 0,
             jumlahEssai: 0,
@@ -281,12 +283,12 @@
             tingkat: "XI",
             urutan: 1,
             siswa: [
-              { nisn: "0081234501", nama: "Ahmad Fauzan Ramadhan" },
-              { nisn: "0081234502", nama: "Nadia Putri Kusuma" },
+              { nis: "24001", nisn: "0081234501", nama: "Ahmad Fauzan Ramadhan" },
+              { nis: "24002", nisn: "", nama: "Nadia Putri Kusuma" },
             ],
             siswaDapodik: [
-              { nisn: "0081234502", nama: "Nadia Putri Kusuma" },
-              { nisn: "0081234501", nama: "Ahmad Fauzan Ramadhan" },
+              { nis: "24002", nisn: "0081234502", nama: "Nadia Putri Kusuma" },
+              { nis: "24001", nisn: "0081234501", nama: "Ahmad Fauzan Ramadhan" },
             ],
           },
           {
@@ -295,12 +297,12 @@
             tingkat: "X",
             urutan: 2,
             siswa: [
-              { nisn: "0099876501", nama: "Raka Pratama Putra" },
-              { nisn: "0099876502", nama: "Salsabila Azzahra" },
+              { nis: "25001", nisn: "0099876501", nama: "Raka Pratama Putra" },
+              { nis: "25002", nisn: "0099876502", nama: "Salsabila Azzahra" },
             ],
             siswaDapodik: [
-              { nisn: "0099876501", nama: "Raka Pratama Putra" },
-              { nisn: "0099876502", nama: "Salsabila Azzahra" },
+              { nis: "25001", nisn: "0099876501", nama: "Raka Pratama Putra" },
+              { nis: "25002", nisn: "0099876502", nama: "Salsabila Azzahra" },
             ],
           },
         ],
@@ -338,7 +340,10 @@
             guruPenginput: "Budi Santoso, S.Pd",
             modeAsas: "FastTrack",
             scores: {
-              "0081234501": {
+              "24001": {
+                nis: "24001",
+                nisn: "0081234501",
+                nama: "Ahmad Fauzan Ramadhan",
                 tugas1: "85",
                 tugas2: "88",
                 asts: "82",
@@ -351,7 +356,10 @@
                 ketuntasan: "TUNTAS",
                 nilaiAkhir: "87",
               },
-              "0081234502": {
+              "24002": {
+                nis: "24002",
+                nisn: "0081234502",
+                nama: "Nadia Putri Kusuma",
                 tugas1: "72",
                 tugas2: "70",
                 asts: "68",
@@ -375,6 +383,8 @@
     // =========================================================================
     // STATE APLIKASI
     // =========================================================================
+    const TINGKAT_LIST = ["X", "XI", "XII"];
+
     const state = {
       session: null, // { role: 'Admin'|'Guru'|'Wali Kelas', nama, identifier, guruDoc }
       selectedLoginRole: "Guru", // 'Guru' | 'Wali Kelas' | 'Admin'
@@ -400,7 +410,11 @@
       guruList: [],
       allNilaiDocs: [],
 
-      // Admin Master States
+      // Admin Master States & Filter Angkatan
+      overviewTingkat: "X", // 'X' | 'XI' | 'XII'
+      kelasTingkatFilter: "X", // 'X' | 'XI' | 'XII'
+      mapelTingkatFilter: "ALL", // 'ALL' | 'X' | 'XI' | 'XII'
+      waliTingkatFilter: "ALL", // 'ALL' | 'X' | 'XI' | 'XII'
       selectedKelasMasterId: "",
       kelasSubTab: "internal", // 'internal' | 'dapodik' | 'sync'
       selectedSiswaIndices: [],
@@ -448,6 +462,110 @@
       return String(name || "")
         .toLowerCase()
         .replace(/[^a-z0-9]/g, "");
+    }
+
+    function normalizeExactChars(str) {
+      return String(str || "").trim().replace(/\s+/g, " ").toUpperCase();
+    }
+
+    function normalizeTingkat(val, fallbackName = "") {
+      const checkStr = (raw) => {
+        const s = String(raw || "").trim().toUpperCase();
+        if (!s) return "";
+        if (/(^|\b)XII(\b|$)|^12(\b|$)/.test(s)) return "XII";
+        if (/(^|\b)XI(\b|$)|^11(\b|$)/.test(s)) return "XI";
+        if (/(^|\b)X(\b|$)|^10(\b|$)/.test(s)) return "X";
+        return "";
+      };
+      return checkStr(val) || checkStr(fallbackName) || "X";
+    }
+
+    function parseTingkatList(raw) {
+      if (Array.isArray(raw) && raw.length > 0) {
+        const cleaned = Array.from(
+          new Set(raw.map((x) => normalizeTingkat(x)).filter((x) => TINGKAT_LIST.includes(x)))
+        );
+        return cleaned.length > 0 ? cleaned : [...TINGKAT_LIST];
+      }
+      if (typeof raw === "string" && raw.trim() !== "") {
+        const parts = raw
+          .split(/[,;|/]+/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+        const cleaned = Array.from(
+          new Set(parts.map((x) => normalizeTingkat(x)).filter((x) => TINGKAT_LIST.includes(x)))
+        );
+        return cleaned.length > 0 ? cleaned : [...TINGKAT_LIST];
+      }
+      return [...TINGKAT_LIST];
+    }
+
+    function normalizeStudentRecord(s) {
+      return {
+        nis: String(s?.nis || "").trim(),
+        nisn: String(s?.nisn || "").trim(),
+        nama: String(s?.nama || "").trim(),
+      };
+    }
+
+    function getStudentScoreEntry(scoresMap, student, fallbackStudent = null) {
+      if (!scoresMap) return null;
+      const candidateKeys = [
+        student?.nis,
+        student?.nisn,
+        fallbackStudent?.nis,
+        fallbackStudent?.nisn,
+      ]
+        .map((k) => String(k || "").trim())
+        .filter(Boolean);
+      for (const key of candidateKeys) {
+        if (scoresMap[key]) return scoresMap[key];
+      }
+      return null;
+    }
+
+    function syncNisnForClassObject(kelasObj) {
+      const internal = (kelasObj.siswa || []).map(normalizeStudentRecord);
+      const dapodik = (kelasObj.siswaDapodik || []).map(normalizeStudentRecord);
+      if (internal.length === 0 || dapodik.length === 0) {
+        return {
+          kelasObj: { ...kelasObj, siswa: internal, siswaDapodik: dapodik },
+          syncedCount: 0,
+          changed: false,
+        };
+      }
+
+      // Peta pencocokan ketat: NIS sama persis DAN karakter Nama sama persis
+      const dapByNisAndName = new Map();
+      dapodik.forEach((d) => {
+        if (d.nis && d.nama && d.nisn) {
+          const pairKey = `${d.nis.trim()}__${normalizeExactChars(d.nama)}`;
+          dapByNisAndName.set(pairKey, d.nisn.trim());
+        }
+      });
+
+      let syncedCount = 0;
+      let changed = false;
+      const updatedSiswa = internal.map((s) => {
+        if (s.nis && s.nama) {
+          const pairKey = `${s.nis.trim()}__${normalizeExactChars(s.nama)}`;
+          const matchedNisn = dapByNisAndName.get(pairKey);
+          if (matchedNisn) {
+            if (s.nisn !== matchedNisn) {
+              changed = true;
+            }
+            syncedCount++;
+            return { ...s, nisn: matchedNisn };
+          }
+        }
+        return s;
+      });
+
+      return {
+        kelasObj: { ...kelasObj, siswa: updatedSiswa, siswaDapodik: dapodik },
+        syncedCount,
+        changed,
+      };
     }
 
     function slugifyId(text) {
@@ -653,6 +771,7 @@
         id: m.id,
         nama: m.nama || "",
         tipe: isProd ? "Produktif" : "Kustom",
+        tingkat: parseTingkatList(m.tingkat),
         jumlahPg: isProd ? 0 : (m.jumlahPg !== undefined ? Number(m.jumlahPg) : (rawTipe === "Matematika" ? 25 : 30)),
         bobotPg: isProd ? 0 : (m.bobotPg !== undefined ? Number(m.bobotPg) : (rawTipe === "Matematika" ? 2.4 : 2)),
         jumlahEssai: isProd ? 0 : (m.jumlahEssai !== undefined ? Number(m.jumlahEssai) : 5),
@@ -671,8 +790,9 @@
           state.kelasList = previewStore.kelas
             .map((k) => ({
               ...k,
-              siswa: Array.isArray(k.siswa) ? [...k.siswa] : [],
-              siswaDapodik: Array.isArray(k.siswaDapodik) ? [...k.siswaDapodik] : [],
+              tingkat: normalizeTingkat(k.tingkat, k.nama),
+              siswa: Array.isArray(k.siswa) ? k.siswa.map(normalizeStudentRecord) : [],
+              siswaDapodik: Array.isArray(k.siswaDapodik) ? k.siswaDapodik.map(normalizeStudentRecord) : [],
             }))
             .sort((a, b) => (a.urutan ?? 999) - (b.urutan ?? 999));
           state.guruList = previewStore.guru.map((g) => ({ ...g }));
@@ -699,13 +819,14 @@
         state.kelasList = kelasSnap.docs
           .map((d) => {
             const data = d.data();
+            const nama = data.nama || d.id;
             return {
               id: d.id,
-              nama: data.nama || d.id,
-              tingkat: data.tingkat || "",
+              nama,
+              tingkat: normalizeTingkat(data.tingkat, nama),
               urutan: Number(data.urutan ?? 999),
-              siswa: Array.isArray(data.siswa) ? data.siswa : [],
-              siswaDapodik: Array.isArray(data.siswaDapodik) ? data.siswaDapodik : [],
+              siswa: Array.isArray(data.siswa) ? data.siswa.map(normalizeStudentRecord) : [],
+              siswaDapodik: Array.isArray(data.siswaDapodik) ? data.siswaDapodik.map(normalizeStudentRecord) : [],
             };
           })
           .sort((a, b) => a.urutan - b.urutan);
@@ -809,16 +930,22 @@
       },
 
       async saveKelas(kelasObj) {
+        const normalizedObj = {
+          ...kelasObj,
+          tingkat: normalizeTingkat(kelasObj.tingkat, kelasObj.nama),
+          siswa: Array.isArray(kelasObj.siswa) ? kelasObj.siswa.map(normalizeStudentRecord) : [],
+          siswaDapodik: Array.isArray(kelasObj.siswaDapodik) ? kelasObj.siswaDapodik.map(normalizeStudentRecord) : [],
+        };
         if (IS_PREVIEW) {
-          const idx = previewStore.kelas.findIndex((k) => k.id === kelasObj.id);
-          if (idx >= 0) previewStore.kelas[idx] = { ...kelasObj };
-          else previewStore.kelas.push({ ...kelasObj });
+          const idx = previewStore.kelas.findIndex((k) => k.id === normalizedObj.id);
+          if (idx >= 0) previewStore.kelas[idx] = { ...normalizedObj };
+          else previewStore.kelas.push({ ...normalizedObj });
           state.kelasList = previewStore.kelas
             .map((k) => ({ ...k }))
             .sort((a, b) => (a.urutan ?? 999) - (b.urutan ?? 999));
           return;
         }
-        await setDoc(doc(fbDb, "kelas", kelasObj.id), kelasObj, { merge: true });
+        await setDoc(doc(fbDb, "kelas", normalizedObj.id), normalizedObj, { merge: true });
         await this.fetchAllCoreData();
       },
 
@@ -904,8 +1031,8 @@
       },
 
       async lookupStudentByNisn(nisnInput) {
-        const cleanNisn = String(nisnInput || "").trim();
-        if (!cleanNisn) throw new Error("Masukkan NISN Anda terlebih dahulu.");
+        const cleanQuery = String(nisnInput || "").trim();
+        if (!cleanQuery) throw new Error("Masukkan NISN atau NIS Anda terlebih dahulu.");
 
         if (state.kelasList.length === 0) {
           await this.fetchAllCoreData();
@@ -915,25 +1042,35 @@
         let foundClass = null;
 
         for (const k of state.kelasList) {
-          const intMatch = (k.siswa || []).find((s) => String(s.nisn).trim() === cleanNisn);
-          const dapMatch = (k.siswaDapodik || []).find((s) => String(s.nisn).trim() === cleanNisn);
+          const intMatch = (k.siswa || []).find(
+            (s) => String(s.nisn || "").trim() === cleanQuery || String(s.nis || "").trim() === cleanQuery
+          );
+          const dapMatch = (k.siswaDapodik || []).find(
+            (s) => String(s.nisn || "").trim() === cleanQuery || String(s.nis || "").trim() === cleanQuery
+          );
           if (intMatch || dapMatch) {
-            foundStudent = intMatch || dapMatch;
+            foundStudent = {
+              nis: intMatch?.nis || dapMatch?.nis || "",
+              nisn: dapMatch?.nisn || intMatch?.nisn || "",
+              nama: intMatch?.nama || dapMatch?.nama || "",
+            };
             foundClass = k;
             break;
           }
         }
 
         if (!foundStudent || !foundClass) {
-          throw new Error(`Data siswa dengan NISN "${cleanNisn}" tidak ditemukan.`);
+          throw new Error(`Data siswa dengan NISN/NIS "${cleanQuery}" tidak ditemukan.`);
         }
 
         const nilaiKelas = await this.getNilaiByKelas(foundClass.id);
         const byMapel = new Map(nilaiKelas.map((n) => [n.mapelId, n.scores || {}]));
+        const classTingkat = normalizeTingkat(foundClass.tingkat, foundClass.nama);
+        const relevantMapels = state.mapelList.filter((m) => (m.tingkat || TINGKAT_LIST).includes(classTingkat));
 
-        const mapelScores = state.mapelList.map((m) => {
+        const mapelScores = relevantMapels.map((m) => {
           const scores = byMapel.get(m.id) || {};
-          const entry = scores[cleanNisn] || null;
+          const entry = getStudentScoreEntry(scores, foundStudent);
           const nilaiAkhir =
             entry && entry.nilaiAkhir !== undefined && entry.nilaiAkhir !== ""
               ? Number(entry.nilaiAkhir)
@@ -941,97 +1078,136 @@
           return {
             mapelNama: m.nama,
             nilaiAkhir,
-            ketuntasan: entry?.ketuntasan || (nilaiAkhir !== null ? (nilaiAkhir >= Number(state.settings.kkm || 75) ? "TUNTAS" : "TIDAK TUNTAS") : "Belum Dinilai"),
+            ketuntasan:
+              entry?.ketuntasan ||
+              (nilaiAkhir !== null
+                ? nilaiAkhir >= Number(state.settings.kkm || 75)
+                  ? "TUNTAS"
+                  : "TIDAK TUNTAS"
+                : "Belum Dinilai"),
           };
         });
 
         const validNums = mapelScores.filter((x) => x.nilaiAkhir !== null).map((x) => x.nilaiAkhir);
-        const rataRata = validNums.length > 0 ? Math.round(validNums.reduce((a, b) => a + b, 0) / validNums.length) : null;
-        const jumlahTuntas = mapelScores.filter((x) => x.nilaiAkhir !== null && x.nilaiAkhir >= Number(state.settings.kkm || 75)).length;
+        const rataRata =
+          validNums.length > 0 ? Math.round(validNums.reduce((a, b) => a + b, 0) / validNums.length) : null;
+        const jumlahTuntas = mapelScores.filter(
+          (x) => x.nilaiAkhir !== null && x.nilaiAkhir >= Number(state.settings.kkm || 75)
+        ).length;
 
         return {
-          nisn: cleanNisn,
+          nis: foundStudent.nis,
+          nisn: foundStudent.nisn || cleanQuery,
           nama: foundStudent.nama,
           kelasNama: foundClass.nama,
           rataRata,
           jumlahTuntas,
-          totalMapel: state.mapelList.length,
+          totalMapel: relevantMapels.length,
           mapelScores,
         };
       },
     };
 
     // =========================================================================
-    // ANALISIS SINKRONISASI INTERNAL VS DAPODIK
+    // ANALISIS SINKRONISASI INTERNAL (NIS) VS DAPODIK (NIS + NISN)
     // =========================================================================
     function analyzeClassSync(kelasObj) {
-      const internalList = Array.isArray(kelasObj?.siswa) ? kelasObj.siswa : [];
-      const dapodikList = Array.isArray(kelasObj?.siswaDapodik) ? kelasObj.siswaDapodik : [];
+      const internalList = Array.isArray(kelasObj?.siswa) ? kelasObj.siswa.map(normalizeStudentRecord) : [];
+      const dapodikList = Array.isArray(kelasObj?.siswaDapodik) ? kelasObj.siswaDapodik.map(normalizeStudentRecord) : [];
 
+      const internalByNis = new Map();
       const internalByNisn = new Map();
-      const internalByName = new Map();
+      const internalByExactName = new Map();
 
       internalList.forEach((s, idx) => {
-        const nisn = String(s.nisn || "").trim();
-        const norm = normalizeName(s.nama);
-        if (nisn) internalByNisn.set(nisn, { ...s, idx });
-        if (norm) internalByName.set(norm, { ...s, idx });
+        if (s.nis) internalByNis.set(s.nis, { ...s, idx });
+        if (s.nisn) internalByNisn.set(s.nisn, { ...s, idx });
+        if (s.nama) internalByExactName.set(normalizeExactChars(s.nama), { ...s, idx });
       });
 
       const matchedInternalIndices = new Set();
       const issues = [];
+      let pendingNisnSyncCount = 0;
 
       const dapodikRows = dapodikList.map((d, dIdx) => {
-        const dNisn = String(d.nisn || "").trim();
-        const dNorm = normalizeName(d.nama);
+        const dNis = d.nis;
+        const dNisn = d.nisn;
+        const dExactName = normalizeExactChars(d.nama);
         let matched = null;
         let matchType = "missing_internal";
+        let nisnSynced = false;
 
-        if (dNisn && internalByNisn.has(dNisn)) {
-          matched = internalByNisn.get(dNisn);
+        if (dNis && internalByNis.has(dNis)) {
+          matched = internalByNis.get(dNis);
           matchedInternalIndices.add(matched.idx);
-          if (normalizeName(matched.nama) === dNorm) {
+          if (normalizeExactChars(matched.nama) === dExactName) {
             matchType = "exact";
+            nisnSynced = Boolean(dNisn && matched.nisn === dNisn);
+            if (dNisn && !nisnSynced) pendingNisnSyncCount++;
           } else {
             matchType = "name_diff";
-            issues.push(`Kelas ${kelasObj.nama}: NISN ${dNisn} cocok, namun ejaan nama berbeda (Dapodik: "${d.nama}" vs Internal: "${matched.nama}").`);
+            issues.push(
+              `Kelas ${kelasObj.nama}: NIS ${dNis} cocok, namun karakter Nama berbeda (Dapodik: "${d.nama}" vs Internal: "${matched.nama}"). NISN tidak disinkronkan otomatis.`
+            );
           }
-        } else if (dNorm && internalByName.has(dNorm)) {
-          matched = internalByName.get(dNorm);
+        } else if (dNisn && internalByNisn.has(dNisn)) {
+          matched = internalByNisn.get(dNisn);
           matchedInternalIndices.add(matched.idx);
-          matchType = "nisn_diff";
-          issues.push(`Kelas ${kelasObj.nama}: Nama "${d.nama}" cocok, namun NISN berbeda (Dapodik: "${dNisn || "-"}" vs Internal: "${matched.nisn || "-"}").`);
+          if (normalizeExactChars(matched.nama) === dExactName) {
+            matchType = "exact";
+            nisnSynced = true;
+          } else {
+            matchType = "name_diff";
+            issues.push(
+              `Kelas ${kelasObj.nama}: NISN ${dNisn} cocok, namun karakter Nama berbeda (Dapodik: "${d.nama}" vs Internal: "${matched.nama}").`
+            );
+          }
+        } else if (dExactName && internalByExactName.has(dExactName)) {
+          matched = internalByExactName.get(dExactName);
+          matchedInternalIndices.add(matched.idx);
+          matchType = "nis_diff";
+          issues.push(
+            `Kelas ${kelasObj.nama}: Nama "${d.nama}" cocok, namun NIS berbeda (Dapodik: "${dNis || "-"}" vs Internal: "${matched.nis || "-"}").`
+          );
         } else {
-          issues.push(`Kelas ${kelasObj.nama}: Siswa Dapodik "${d.nama}" (${dNisn || "-"}) tidak ditemukan di List Internal.`);
+          issues.push(
+            `Kelas ${kelasObj.nama}: Siswa Dapodik "${d.nama}" (NIS: ${dNis || "-"}, NISN: ${dNisn || "-"}) tidak ditemukan di List Internal.`
+          );
         }
 
         return {
           dapodikIndex: dIdx + 1,
+          nis: dNis,
           nisn: dNisn,
           nama: d.nama,
           matchedInternal: matched,
           matchType,
+          nisnSynced,
         };
       });
 
       internalList.forEach((s, idx) => {
         if (!matchedInternalIndices.has(idx) && dapodikList.length > 0) {
-          issues.push(`Kelas ${kelasObj.nama}: Siswa Internal "${s.nama}" (${s.nisn || "-"}) tidak ada di List Dapodik.`);
+          issues.push(
+            `Kelas ${kelasObj.nama}: Siswa Internal "${s.nama}" (NIS: ${s.nis || "-"}) tidak ada di List Dapodik.`
+          );
         }
       });
 
-      return { dapodikRows, issues };
+      return { dapodikRows, issues, pendingNisnSyncCount };
     }
 
     function getAllSyncIssues() {
       const all = [];
+      let totalPendingNisn = 0;
       state.kelasList.forEach((k) => {
         if ((k.siswaDapodik || []).length > 0) {
           const res = analyzeClassSync(k);
-          res.issues.forEach((msg) => all.push({ kelasId: k.id, kelasNama: k.nama, message: msg }));
+          totalPendingNisn += res.pendingNisnSyncCount || 0;
+          res.issues.forEach((msg) => all.push({ kelasId: k.id, kelasNama: k.nama, tingkat: k.tingkat, message: msg }));
         }
       });
-      return all;
+      return { issues: all, totalPendingNisn };
     }
 
     // =========================================================================
@@ -1793,6 +1969,12 @@
         state.activeMenu = navItems[0]?.id || "";
       }
       const activeNavObj = navItems.find((n) => n.id === state.activeMenu) || navItems[0];
+      const staffRoles = state.session?.guruDoc?.roles || [];
+      const canSwitchRole =
+        state.session?.role !== "Admin" &&
+        staffRoles.includes("Guru") &&
+        staffRoles.includes("Wali Kelas");
+      const alternateRole = state.session?.role === "Guru" ? "Wali Kelas" : "Guru";
 
       let contentHtml = "";
       switch (state.activeMenu) {
@@ -1877,6 +2059,11 @@
                   <div class="text-[11px] text-slate-500 truncate">${esc(state.session.identifier)}</div>
                 </div>
               </div>
+              ${canSwitchRole ? `
+                <button type="button" id="btn-switch-role-desktop" class="w-full py-2 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition">
+                  🔄 Beralih ke ${esc(alternateRole === "Guru" ? "Guru Pengajar" : "Wali Kelas")}
+                </button>
+              ` : ""}
               <button type="button" id="btn-logout-desktop" class="w-full py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition">
                 Keluar Akun
               </button>
@@ -1905,16 +2092,29 @@
           <!-- MAIN CONTENT WRAPPER -->
           <div class="korsa-main-wrap">
             <!-- Top Sticky Bar -->
-            <header class="sticky top-0 z-30 glass-panel border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <h1 class="text-base sm:text-xl font-extrabold text-slate-900 truncate">${esc(activeNavObj?.label || "Dashboard")}</h1>
-                ${IS_PREVIEW ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">PREVIEW</span>` : ""}
-              </div>
-              <div class="flex items-center gap-3 text-xs">
-                <span class="hidden sm:inline text-slate-500 font-semibold">
-                  TA ${esc(state.settings.tahunAjaran)} • Semester ${esc(state.settings.semester)} • KKM <strong class="text-slate-800">${esc(state.settings.kkm)}</strong>
-                </span>
-                <span class="px-3 py-1 rounded-full bg-blue-50 text-[#0A367F] font-extrabold">${esc(state.session.role)}</span>
+            <header class="sticky top-0 z-30 glass-panel border-b border-slate-200/80">
+              <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+                <div class="flex items-center gap-3 min-w-0">
+                  <img src="${LOGO_URL}" alt="KORSA" class="h-8 w-auto object-contain md:hidden" />
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <h1 class="text-sm sm:text-base font-extrabold text-slate-900 truncate">${esc(activeNavObj?.label || "Dashboard")}</h1>
+                      ${IS_PREVIEW ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300">PREVIEW</span>` : ""}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2 sm:gap-3 text-xs shrink-0">
+                  <span class="hidden sm:inline text-slate-500 font-semibold">
+                    TA ${esc(state.settings.tahunAjaran)} • Semester ${esc(state.settings.semester)} • KKM <strong class="text-slate-800">${esc(state.settings.kkm)}</strong>
+                  </span>
+                  ${canSwitchRole ? `
+                    <button type="button" id="btn-switch-role-top" class="md:hidden px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-extrabold text-[11px]">
+                      🔄 ${esc(alternateRole === "Guru" ? "Guru" : "Wali")}
+                    </button>
+                  ` : ""}
+                  <span class="px-3 py-1 rounded-full bg-blue-50 text-[#0A367F] font-extrabold">${esc(state.session.role)}</span>
+                </div>
               </div>
             </header>
 
@@ -1933,10 +2133,15 @@
     function renderAdminOverview() {
       const totalSiswa = state.kelasList.reduce((acc, k) => acc + (k.siswa?.length || 0), 0);
       const totalGuru = state.guruList.filter((g) => (g.roles || []).includes("Guru")).length;
-      const syncIssues = getAllSyncIssues();
+      const syncSummary = getAllSyncIssues();
+      const syncIssues = syncSummary.issues;
+      const totalPendingNisn = syncSummary.totalPendingNisn;
       const tugasOpen = isScheduleOpen(state.settings.tugasBuka, state.settings.tugasTutup);
       const asasOpen = isScheduleOpen(state.settings.asasBuka, state.settings.asasTutup);
 
+      const activeTingkat = TINGKAT_LIST.includes(state.overviewTingkat) ? state.overviewTingkat : "X";
+      const kelasAngkatan = state.kelasList.filter((k) => normalizeTingkat(k.tingkat, k.nama) === activeTingkat);
+      const mapelAngkatan = state.mapelList.filter((m) => (m.tingkat || TINGKAT_LIST).includes(activeTingkat));
       const nilaiMap = new Map(state.allNilaiDocs.map((d) => [`${d.kelasId}__${d.mapelId}`, d]));
 
       return `
@@ -1946,7 +2151,7 @@
             <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
               <div class="text-xs font-bold text-slate-500">Total Kelas</div>
               <div class="text-2xl sm:text-3xl font-black text-[#0A367F] mt-1 tabular-nums">${state.kelasList.length}</div>
-              <div class="text-[11px] text-slate-400 mt-1">Rombongan belajar aktif</div>
+              <div class="text-[11px] text-slate-400 mt-1">X: ${state.kelasList.filter((k) => normalizeTingkat(k.tingkat, k.nama) === "X").length} • XI: ${state.kelasList.filter((k) => normalizeTingkat(k.tingkat, k.nama) === "XI").length} • XII: ${state.kelasList.filter((k) => normalizeTingkat(k.tingkat, k.nama) === "XII").length}</div>
             </div>
             <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
               <div class="text-xs font-bold text-slate-500">Siswa Internal</div>
@@ -1971,7 +2176,19 @@
             </div>
           </div>
 
-          <!-- Notifikasi Ketidaksinkronan Internal vs Dapodik -->
+          <!-- Notifikasi Sinkronisasi NISN & Ketidaksinkronan Internal vs Dapodik -->
+          ${totalPendingNisn > 0 ? `
+            <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5 text-xs text-blue-950">
+                <span class="text-lg">🔄</span>
+                <span><strong>${totalPendingNisn} siswa</strong> memiliki NIS & Nama yang cocok persis antara Internal & Dapodik dan siap disinkronkan NISN-nya ke List Internal.</span>
+              </div>
+              <button type="button" id="btn-sync-all-nisn-overview" class="px-4 py-2 rounded-xl bg-[#0A367F] hover:bg-[#082A66] text-white text-xs font-bold shrink-0">
+                Sinkronkan NISN Sekarang
+              </button>
+            </div>
+          ` : ""}
+
           ${syncIssues.length > 0 ? `
             <div class="bg-amber-50 border border-amber-300 rounded-2xl p-5 space-y-3">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1979,10 +2196,10 @@
                   <span class="text-xl">⚠️</span>
                   <div>
                     <h3 class="text-sm font-extrabold text-amber-950">Notifikasi Sinkronisasi Internal vs Dapodik (${syncIssues.length} temuan)</h3>
-                    <p class="text-xs text-amber-800">Ditemukan perbedaan ejaan nama, NISN, atau jumlah siswa antara List Internal dan List Dapodik.</p>
+                    <p class="text-xs text-amber-800">Ditemukan perbedaan NIS, ejaan karakter Nama, atau jumlah siswa antara List Internal dan List Dapodik.</p>
                   </div>
                 </div>
-                <button type="button" data-jump-sync="${esc(syncIssues[0].kelasId)}" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
+                <button type="button" data-jump-sync="${esc(syncIssues[0].kelasId)}" data-jump-tingkat="${esc(syncIssues[0].tingkat || "X")}" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
                   Periksa Detail Sinkron
                 </button>
               </div>
@@ -1993,43 +2210,76 @@
           ` : `
             <div class="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-4 flex items-center gap-3 text-xs text-emerald-900">
               <span class="text-lg">✅</span>
-              <span><strong>Sinkronisasi Data Aman:</strong> Seluruh data siswa antara List Internal dan List Dapodik cocok.</span>
+              <span><strong>Sinkronisasi Data Aman:</strong> Seluruh data siswa antara List Internal (NIS) dan List Dapodik (NIS + NISN) cocok.</span>
             </div>
           `}
 
-          <!-- Matriks Pantauan Pengisian Nilai per Kelas & Mapel -->
+          <!-- Matriks Pantauan Pengisian Nilai per Angkatan (Freeze Header + Freeze Kolom Kelas) -->
           <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 class="text-sm font-extrabold text-slate-900">Matriks Progres Pengisian Nilai</h3>
-                <p class="text-xs text-slate-500">Memantau status pengisian nilai seluruh mata pelajaran pada tiap kelas.</p>
+                <h3 class="text-sm font-extrabold text-slate-900">Matriks Progres Pengisian Nilai — Angkatan Kelas ${esc(activeTingkat)}</h3>
+                <p class="text-xs text-slate-500">Header mapel dan kolom nama kelas terkunci (freeze) saat digeser. Pilih angkatan di kanan.</p>
+              </div>
+              <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0">
+                ${TINGKAT_LIST.map((t) => {
+                  const cnt = state.kelasList.filter((k) => normalizeTingkat(k.tingkat, k.nama) === t).length;
+                  return `
+                    <button type="button" data-overview-tingkat="${t}" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                      activeTingkat === t
+                        ? "bg-[#0A367F] text-white shadow-sm"
+                        : "text-slate-600 hover:bg-white hover:text-slate-900"
+                    }">
+                      Kelas ${t} <span class="opacity-75 font-semibold">(${cnt})</span>
+                    </button>
+                  `;
+                }).join("")}
               </div>
             </div>
-            <div class="overflow-x-auto custom-scroll">
+
+            <div class="overflow-auto max-h-[56vh] custom-scroll relative">
               <table class="w-full text-xs text-left border-collapse whitespace-nowrap">
-                <thead class="bg-slate-100 text-slate-700 uppercase font-bold">
+                <thead class="text-slate-700 uppercase font-bold">
                   <tr>
-                    <th class="px-4 py-3 border-b sticky left-0 bg-slate-100 z-10">Kelas</th>
-                    ${state.mapelList.map((m) => `<th class="px-3 py-3 text-center border-b">${esc(m.nama)}</th>`).join("")}
+                    <th class="px-4 py-3.5 border-r border-b bg-slate-200 sticky left-0 top-0 z-30 min-w-[170px] sticky-col-shadow">
+                      Kelas (${kelasAngkatan.length})
+                    </th>
+                    ${mapelAngkatan.length === 0 ? `
+                      <th class="px-4 py-3.5 border-b bg-slate-100 sticky top-0 z-20 text-slate-400 font-semibold normal-case">
+                        Belum ada mata pelajaran untuk Kelas ${esc(activeTingkat)}
+                      </th>
+                    ` : mapelAngkatan.map((m) => `
+                      <th class="px-3.5 py-3.5 text-center border-r border-b bg-slate-100 sticky top-0 z-20 min-w-[130px]">
+                        ${esc(m.nama)}
+                      </th>
+                    `).join("")}
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
-                  ${state.kelasList.length === 0 ? `
-                    <tr><td colspan="${state.mapelList.length + 1}" class="px-4 py-6 text-center text-slate-400">Belum ada kelas terdaftar.</td></tr>
-                  ` : state.kelasList.map((k) => {
+                  ${kelasAngkatan.length === 0 ? `
+                    <tr>
+                      <td colspan="${Math.max(2, mapelAngkatan.length + 1)}" class="px-4 py-8 text-center text-slate-400">
+                        Belum ada kelas terdaftar pada Angkatan Kelas ${esc(activeTingkat)}.
+                      </td>
+                    </tr>
+                  ` : kelasAngkatan.map((k) => {
                     const totalSiswaKelas = k.siswa?.length || 0;
                     return `
-                      <tr class="hover:bg-slate-50">
-                        <td class="px-4 py-3 font-extrabold text-slate-900 sticky left-0 bg-white z-10">${esc(k.nama)} <span class="text-[10px] font-normal text-slate-400">(${totalSiswaKelas} siswa)</span></td>
-                        ${state.mapelList.map((m) => {
+                      <tr class="hover:bg-blue-50/40 transition">
+                        <td class="px-4 py-3 font-extrabold text-slate-900 border-r sticky left-0 bg-white z-10 sticky-col-shadow">
+                          ${esc(k.nama)}
+                          <span class="block text-[10px] font-medium text-slate-400">${totalSiswaKelas} siswa internal</span>
+                        </td>
+                        ${mapelAngkatan.length === 0 ? `<td class="px-4 py-3 text-slate-400">-</td>` : mapelAngkatan.map((m) => {
                           const docItem = nilaiMap.get(`${k.id}__${m.id}`);
                           const filledCount = docItem?.scores
                             ? Object.values(docItem.scores).filter((s) => s && s.nilaiAkhir !== "" && s.nilaiAkhir !== undefined).length
                             : 0;
                           if (filledCount === 0) {
-                            return `<td class="px-3 py-3 text-center"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">Belum</span></td>`;
+                            return `<td class="px-3 py-3 text-center border-r"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">Belum</span></td>`;
                           }
-                          return `<td class="px-3 py-3 text-center"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">Terisi (${filledCount}/${totalSiswaKelas})</span></td>`;
+                          const isFull = totalSiswaKelas > 0 && filledCount >= totalSiswaKelas;
+                          return `<td class="px-3 py-3 text-center border-r"><span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isFull ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"}">Terisi (${filledCount}/${totalSiswaKelas})</span></td>`;
                         }).join("")}
                       </tr>
                     `;
@@ -2118,25 +2368,47 @@
     }
 
     // =========================================================================
-    // ADMIN VIEW 3: WALI KELAS (TERPISAH DARI GURU PENGAJAR)
+    // ADMIN VIEW 3: WALI KELAS (TERPISAH DARI GURU PENGAJAR + FILTER ANGKATAN)
     // =========================================================================
     function renderAdminWali() {
       const q = state.waliSearch.toLowerCase().trim();
+      const tf = state.waliTingkatFilter || "ALL";
+      const kelasObjMap = new Map(state.kelasList.map((k) => [k.id, k]));
+
       const walis = state.guruList
         .filter((g) => Array.isArray(g.roles) && g.roles.includes("Wali Kelas"))
         .sort((a, b) => (a.urutanWali ?? 999) - (b.urutanWali ?? 999))
-        .filter((g) => !q || g.kodeGuru.toLowerCase().includes(q) || g.nama.toLowerCase().includes(q));
+        .filter((g) => !q || g.kodeGuru.toLowerCase().includes(q) || g.nama.toLowerCase().includes(q))
+        .filter((g) => {
+          if (tf === "ALL") return true;
+          return (g.kelasWali || []).some((kId) => {
+            const kObj = kelasObjMap.get(kId);
+            return kObj && normalizeTingkat(kObj.tingkat, kObj.nama) === tf;
+          });
+        });
 
       const kelasMap = new Map(state.kelasList.map((k) => [k.id, k.nama]));
 
       return `
         <div class="space-y-4 animate-fade-up">
-          <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <input type="text" id="search-wali" value="${esc(state.waliSearch)}" placeholder="Cari Kode Guru atau Nama Wali Kelas..." class="w-full sm:max-w-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs outline-none" />
-            <div class="flex flex-wrap gap-2">
-              <button type="button" id="btn-export-wali" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">Export CSV</button>
-              <button type="button" id="btn-import-wali" class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">Upload CSV</button>
-              <button type="button" id="btn-add-wali" class="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition">+ Tambah Wali Kelas</button>
+          <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <input type="text" id="search-wali" value="${esc(state.waliSearch)}" placeholder="Cari Kode Guru atau Nama Wali Kelas..." class="w-full sm:max-w-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs outline-none" />
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="btn-export-wali" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">Export CSV</button>
+                <button type="button" id="btn-import-wali" class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">Upload CSV</button>
+                <button type="button" id="btn-add-wali" class="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition">+ Tambah Wali Kelas</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+              <span class="text-[11px] font-bold text-slate-500 mr-1">Filter Angkatan:</span>
+              ${["ALL", ...TINGKAT_LIST].map((t) => `
+                <button type="button" data-wali-tingkat="${t}" class="px-3 py-1 rounded-lg text-xs font-bold transition ${
+                  tf === t ? "bg-amber-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }">
+                  ${t === "ALL" ? "Semua Angkatan" : `Kelas ${t}`}
+                </button>
+              `).join("")}
             </div>
           </div>
 
@@ -2157,7 +2429,7 @@
                   ${walis.length === 0 ? `
                     <tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Belum ada data Wali Kelas.</td></tr>
                   ` : walis.map((g, idx) => {
-                    const kLabels = (g.kelasWali || []).map((id) => kelasMap.get(id) || id);
+                    const binaanLabels = (g.kelasWali || []).map((id) => kelasMap.get(id) || id);
                     return `
                       <tr class="hover:bg-slate-50">
                         <td class="px-4 py-3 text-center font-semibold text-slate-500">${idx + 1}</td>
@@ -2166,7 +2438,7 @@
                         <td class="px-4 py-3 font-mono text-slate-600">${esc(g.tglLahir)}</td>
                         <td class="px-4 py-3">
                           <div class="flex flex-wrap gap-1">
-                            ${kLabels.length ? kLabels.map((lbl) => `<span class="px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80 font-bold text-[11px]">${esc(lbl)}</span>`).join("") : `<span class="text-slate-400">-</span>`}
+                            ${binaanLabels.length ? binaanLabels.map((lbl) => `<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70 font-bold text-[11px]">${esc(lbl)}</span>`).join("") : `<span class="text-slate-400">-</span>`}
                           </div>
                         </td>
                         <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
@@ -2185,19 +2457,27 @@
     }
 
     // =========================================================================
-    // ADMIN VIEW 4: KELAS & SISWA (URUTAN INTERNAL VS DAPODIK + HAPUS MASSAL)
+    // ADMIN VIEW 4: KELAS & SISWA (PISAH PER ANGKATAN + IMPORT MASSAL ANGKATAN)
     // =========================================================================
     function renderAdminKelas() {
-      if (state.kelasList.length > 0 && !state.kelasList.some((k) => k.id === state.selectedKelasMasterId)) {
-        state.selectedKelasMasterId = state.kelasList[0].id;
+      const activeTingkat = TINGKAT_LIST.includes(state.kelasTingkatFilter) ? state.kelasTingkatFilter : "X";
+      const filteredKelasList = state.kelasList.filter(
+        (k) => normalizeTingkat(k.tingkat, k.nama) === activeTingkat
+      );
+
+      if (filteredKelasList.length > 0 && !filteredKelasList.some((k) => k.id === state.selectedKelasMasterId)) {
+        state.selectedKelasMasterId = filteredKelasList[0].id;
+      } else if (filteredKelasList.length === 0) {
+        state.selectedKelasMasterId = "";
       }
-      const activeKelas = state.kelasList.find((k) => k.id === state.selectedKelasMasterId) || null;
+
+      const activeKelas = filteredKelasList.find((k) => k.id === state.selectedKelasMasterId) || null;
       const subTab = state.kelasSubTab || "internal";
       const q = state.siswaSearch.toLowerCase().trim();
 
       let studentPanelHtml = "";
       if (!activeKelas) {
-        studentPanelHtml = `<div class="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-400">Tambahkan atau impor daftar kelas terlebih dahulu di panel kiri.</div>`;
+        studentPanelHtml = `<div class="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-400">Belum ada kelas pada Angkatan Kelas ${esc(activeTingkat)}. Gunakan tombol <strong>Import Massal Internal (Kelas ${esc(activeTingkat)})</strong> di atas atau <strong>+ Kelas</strong> di panel kiri.</div>`;
       } else {
         const listInt = Array.isArray(activeKelas.siswa) ? activeKelas.siswa : [];
         const listDap = Array.isArray(activeKelas.siswaDapodik) ? activeKelas.siswaDapodik : [];
@@ -2206,12 +2486,21 @@
         let bodyTableHtml = "";
         if (subTab === "sync") {
           bodyTableHtml = `
+            ${syncReport.pendingNisnSyncCount > 0 ? `
+              <div class="px-4 py-3 bg-blue-50 border-b border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-blue-900">
+                <span>Ditemukan <strong>${syncReport.pendingNisnSyncCount} siswa</strong> dengan NIS & Nama cocok yang NISN-nya belum tersalin ke List Internal.</span>
+                <button type="button" id="btn-sync-nisn-class" class="px-3.5 py-1.5 rounded-xl bg-[#0A367F] hover:bg-[#082A66] text-white font-bold shrink-0">
+                  🔄 Sinkronkan NISN ke Internal
+                </button>
+              </div>
+            ` : ""}
             <div class="overflow-x-auto custom-scroll">
               <table class="w-full text-xs text-left border-collapse">
                 <thead class="bg-slate-100 text-slate-700 uppercase font-bold">
                   <tr>
-                    <th class="px-4 py-3 border-b w-14 text-center">No Dapodik</th>
-                    <th class="px-4 py-3 border-b">NISN</th>
+                    <th class="px-3 py-3 border-b w-12 text-center">No</th>
+                    <th class="px-3 py-3 border-b">NIS</th>
+                    <th class="px-3 py-3 border-b">NISN (Dapodik)</th>
                     <th class="px-4 py-3 border-b">Nama Versi Dapodik</th>
                     <th class="px-4 py-3 border-b">Pasangan di List Internal</th>
                     <th class="px-4 py-3 border-b text-center">Status Sinkron</th>
@@ -2219,22 +2508,25 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                   ${syncReport.dapodikRows.length === 0 ? `
-                    <tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Belum ada List Siswa Dapodik pada kelas ini.</td></tr>
+                    <tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Belum ada List Siswa Dapodik pada kelas ini.</td></tr>
                   ` : syncReport.dapodikRows.map((row) => {
-                    let badge = `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">Cocok</span>`;
+                    let badge = row.nisnSynced
+                      ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">Cocok & NISN Tersinkron</span>`
+                      : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">Cocok (Siap Sinkron NISN)</span>`;
                     if (row.matchType === "name_diff") {
-                      badge = `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">Ejaan Nama Beda</span>`;
-                    } else if (row.matchType === "nisn_diff") {
-                      badge = `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">NISN Berbeda</span>`;
+                      badge = `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">Karakter Nama Beda</span>`;
+                    } else if (row.matchType === "nis_diff") {
+                      badge = `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">NIS Berbeda</span>`;
                     } else if (row.matchType === "missing_internal") {
                       badge = `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">Tidak Ada di Internal</span>`;
                     }
                     return `
                       <tr class="hover:bg-slate-50">
-                        <td class="px-4 py-2.5 text-center font-bold text-slate-500">${row.dapodikIndex}</td>
-                        <td class="px-4 py-2.5 font-mono font-bold text-slate-800">${esc(row.nisn || "-")}</td>
+                        <td class="px-3 py-2.5 text-center font-bold text-slate-500">${row.dapodikIndex}</td>
+                        <td class="px-3 py-2.5 font-mono font-bold text-slate-800">${esc(row.nis || "-")}</td>
+                        <td class="px-3 py-2.5 font-mono font-bold text-emerald-800">${esc(row.nisn || "-")}</td>
                         <td class="px-4 py-2.5 font-bold text-slate-900">${esc(row.nama)}</td>
-                        <td class="px-4 py-2.5 text-slate-700">${row.matchedInternal ? `#${row.matchedInternal.idx + 1} — ${esc(row.matchedInternal.nama)}` : `<span class="text-rose-600 font-semibold">Belum terdaftar di Internal</span>`}</td>
+                        <td class="px-4 py-2.5 text-slate-700">${row.matchedInternal ? `#${row.matchedInternal.idx + 1} (${esc(row.matchedInternal.nis || "-")}) — ${esc(row.matchedInternal.nama)}` : `<span class="text-rose-600 font-semibold">Belum terdaftar di Internal</span>`}</td>
                         <td class="px-4 py-2.5 text-center">${badge}</td>
                       </tr>
                     `;
@@ -2252,7 +2544,11 @@
 
           const indexed = rawList.map((s, originalIdx) => ({ ...s, originalIdx }));
           const filtered = indexed.filter(
-            (s) => !q || String(s.nisn || "").toLowerCase().includes(q) || String(s.nama || "").toLowerCase().includes(q)
+            (s) =>
+              !q ||
+              String(s.nis || "").toLowerCase().includes(q) ||
+              String(s.nisn || "").toLowerCase().includes(q) ||
+              String(s.nama || "").toLowerCase().includes(q)
           );
           const allFilteredChecked =
             filtered.length > 0 && filtered.every((s) => validSelectedSet.has(s.originalIdx));
@@ -2266,14 +2562,15 @@
                       <input type="checkbox" id="check-all-siswa" ${allFilteredChecked ? "checked" : ""} ${filtered.length === 0 ? "disabled" : ""} class="rounded text-blue-600 cursor-pointer" title="Pilih semua siswa tampil" />
                     </th>
                     <th class="px-3 py-3 border-b w-14 text-center">Urutan</th>
-                    <th class="px-4 py-3 border-b w-36">NISN</th>
+                    <th class="px-3 py-3 border-b w-28">NIS Lokal</th>
+                    <th class="px-3 py-3 border-b w-36">${subTab === "dapodik" ? "NISN" : "NISN (Auto-Sinkron)"}</th>
                     <th class="px-4 py-3 border-b">Nama Siswa (${subTab === "dapodik" ? "Versi Dapodik" : "Versi Internal"})</th>
                     <th class="px-4 py-3 border-b text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                   ${filtered.length === 0 ? `
-                    <tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Belum ada data siswa pada daftar ${subTab === "dapodik" ? "Dapodik" : "Internal"} kelas ini.</td></tr>
+                    <tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Belum ada data siswa pada daftar ${subTab === "dapodik" ? "Dapodik" : "Internal"} kelas ini.</td></tr>
                   ` : filtered.map((s) => {
                     const isChecked = validSelectedSet.has(s.originalIdx);
                     return `
@@ -2282,7 +2579,10 @@
                           <input type="checkbox" data-check-siswa="${s.originalIdx}" ${isChecked ? "checked" : ""} class="rounded text-rose-600 cursor-pointer" />
                         </td>
                         <td class="px-3 py-2.5 text-center font-extrabold text-slate-500 tabular-nums">${s.originalIdx + 1}</td>
-                        <td class="px-4 py-2.5 font-mono font-bold text-slate-800">${esc(s.nisn)}</td>
+                        <td class="px-3 py-2.5 font-mono font-bold text-slate-800">${esc(s.nis || "-")}</td>
+                        <td class="px-3 py-2.5 font-mono font-bold ${s.nisn ? "text-emerald-700" : "text-slate-400"}">
+                          ${s.nisn ? esc(s.nisn) : `<span class="text-[10px] font-sans px-2 py-0.5 rounded bg-slate-100 text-slate-500">Belum ada</span>`}
+                        </td>
                         <td class="px-4 py-2.5 font-bold text-slate-900">${esc(s.nama)}</td>
                         <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
                           <button type="button" data-edit-siswa="${s.originalIdx}" class="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">Edit</button>
@@ -2306,7 +2606,7 @@
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h3 class="text-base font-extrabold text-slate-900">Data Siswa — ${esc(activeKelas.nama)}</h3>
-                  <p class="text-xs text-slate-500">Kelola dua daftar urutan: Internal (absensi guru) dan Dapodik (E-Raport).</p>
+                  <p class="text-xs text-slate-500">Internal memakai <strong>NIS Lokal</strong>; saat Dapodik diimpor, <strong>NISN otomatis disinkronkan</strong> jika NIS & Nama cocok.</p>
                 </div>
                 <div class="flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-xl">
                   <button type="button" data-kelas-subtab="internal" class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${subTab === "internal" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:text-slate-900"}">
@@ -2323,11 +2623,11 @@
 
               ${subTab !== "sync" ? `
                 <div class="flex flex-col sm:flex-row gap-2.5 sm:items-center justify-between pt-1">
-                  <input type="text" id="search-siswa" value="${esc(state.siswaSearch)}" placeholder="Cari NISN atau nama siswa..." class="w-full sm:max-w-xs px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs outline-none" />
+                  <input type="text" id="search-siswa" value="${esc(state.siswaSearch)}" placeholder="Cari NIS, NISN, atau nama siswa..." class="w-full sm:max-w-xs px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs outline-none" />
                   <div class="flex flex-wrap gap-2">
                     <button type="button" id="btn-export-siswa" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">Export CSV</button>
-                    <button type="button" id="btn-import-siswa-internal" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">1. Import Internal</button>
-                    <button type="button" id="btn-import-siswa-dapodik" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">2. Import Dapodik</button>
+                    <button type="button" id="btn-import-siswa-internal" class="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition">Import Kelas Ini (Int)</button>
+                    <button type="button" id="btn-import-siswa-dapodik" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition">Import Kelas Ini (Dap)</button>
                     <button type="button" id="btn-add-siswa" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">+ Siswa</button>
                   </div>
                 </div>
@@ -2357,64 +2657,117 @@
       }
 
       return `
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-fade-up">
-          <!-- Left: Daftar Kelas -->
-          <div class="lg:col-span-4 space-y-3">
-            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
-              <div class="flex items-center justify-between">
-                <h3 class="text-sm font-extrabold text-slate-900">Daftar Kelas</h3>
-                <button type="button" id="btn-add-kelas" class="px-3 py-1.5 rounded-xl bg-[#0A367F] hover:bg-[#082A66] text-white text-xs font-bold">+ Kelas</button>
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                <button type="button" id="btn-import-kelas" class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Import Kelas</button>
-                <button type="button" id="btn-export-kelas" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Export Kelas</button>
+        <div class="space-y-4 animate-fade-up">
+          <!-- BAR PEMILIH ANGKATAN & IMPORT SISWA MASSAL PER ANGKATAN -->
+          <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-extrabold text-slate-600 mr-1">Pilih Angkatan:</span>
+              <div class="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+                ${TINGKAT_LIST.map((t) => {
+                  const cnt = state.kelasList.filter((k) => normalizeTingkat(k.tingkat, k.nama) === t).length;
+                  return `
+                    <button type="button" data-kelas-tingkat="${t}" class="px-4 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                      activeTingkat === t
+                        ? "bg-[#0A367F] text-white shadow-sm"
+                        : "text-slate-600 hover:bg-white hover:text-slate-900"
+                    }">
+                      Kelas ${t} <span class="opacity-80 font-semibold">(${cnt})</span>
+                    </button>
+                  `;
+                }).join("")}
               </div>
             </div>
 
-            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm divide-y divide-slate-100 overflow-hidden">
-              ${state.kelasList.length === 0 ? `
-                <div class="p-6 text-center text-xs text-slate-400">Belum ada kelas terdaftar.</div>
-              ` : state.kelasList.map((k, idx) => {
-                const selected = k.id === state.selectedKelasMasterId;
-                return `
-                  <div class="p-3.5 flex items-center justify-between gap-2 transition ${selected ? "bg-blue-50/90" : "hover:bg-slate-50"}">
-                    <button type="button" data-select-kelas="${esc(k.id)}" class="flex-1 text-left min-w-0">
-                      <div class="text-xs font-extrabold ${selected ? "text-[#0A367F]" : "text-slate-900"} truncate">${idx + 1}. ${esc(k.nama)}</div>
-                      <div class="text-[11px] text-slate-500 mt-0.5">Tingkat ${esc(k.tingkat || "-")} • Int: ${k.siswa?.length || 0} | Dap: ${k.siswaDapodik?.length || 0}</div>
-                    </button>
-                    <div class="flex items-center gap-1 shrink-0">
-                      <button type="button" data-edit-kelas="${esc(k.id)}" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700">Edit</button>
-                      <button type="button" data-del-kelas="${esc(k.id)}" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-[11px] font-bold text-rose-700">✕</button>
-                    </div>
-                  </div>
-                `;
-              }).join("")}
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="btn-bulk-import-internal-angkatan" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition">
+                📂 Import Massal Internal (Kelas ${esc(activeTingkat)})
+              </button>
+              <button type="button" id="btn-bulk-import-dapodik-angkatan" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
+                📂 Import Massal Dapodik (Kelas ${esc(activeTingkat)})
+              </button>
+              <button type="button" id="btn-sync-nisn-angkatan" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition">
+                🔄 Sinkron NISN Kelas ${esc(activeTingkat)}
+              </button>
             </div>
           </div>
 
-          <!-- Right: Detail Siswa Kelas -->
-          <div class="lg:col-span-8">
-            ${studentPanelHtml}
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Left: Daftar Kelas Per Angkatan -->
+            <div class="lg:col-span-4 space-y-3">
+              <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-extrabold text-slate-900">Daftar Kelas ${esc(activeTingkat)}</h3>
+                  <button type="button" id="btn-add-kelas" class="px-3 py-1.5 rounded-xl bg-[#0A367F] hover:bg-[#082A66] text-white text-xs font-bold">+ Kelas</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" id="btn-import-kelas" class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Import Kelas</button>
+                  <button type="button" id="btn-export-kelas" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Export Kelas</button>
+                </div>
+              </div>
+
+              <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm divide-y divide-slate-100 overflow-hidden max-h-[60vh] overflow-y-auto custom-scroll">
+                ${filteredKelasList.length === 0 ? `
+                  <div class="p-6 text-center text-xs text-slate-400">Belum ada kelas pada Angkatan ${esc(activeTingkat)}.</div>
+                ` : filteredKelasList.map((k, idx) => {
+                  const selected = k.id === state.selectedKelasMasterId;
+                  return `
+                    <div class="p-3.5 flex items-center justify-between gap-2 transition ${selected ? "bg-blue-50/90" : "hover:bg-slate-50"}">
+                      <button type="button" data-select-kelas="${esc(k.id)}" class="flex-1 text-left min-w-0">
+                        <div class="text-xs font-extrabold ${selected ? "text-[#0A367F]" : "text-slate-900"} truncate">${idx + 1}. ${esc(k.nama)}</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">Int: ${k.siswa?.length || 0} | Dap: ${k.siswaDapodik?.length || 0}</div>
+                      </button>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" data-edit-kelas="${esc(k.id)}" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700">Edit</button>
+                        <button type="button" data-del-kelas="${esc(k.id)}" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-[11px] font-bold text-rose-700">✕</button>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+
+            <!-- Right: Detail Siswa Kelas -->
+            <div class="lg:col-span-8">
+              ${studentPanelHtml}
+            </div>
           </div>
         </div>
       `;
     }
 
     // =========================================================================
-    // ADMIN VIEW 5: MATA PELAJARAN (HANYA KUSTOM & PRODUKTIF + IMPORT/EXPORT)
+    // ADMIN VIEW 5: MATA PELAJARAN (PISAH PER ANGKATAN + KUSTOM & PRODUKTIF)
     // =========================================================================
     function renderAdminMapel() {
+      const tf = state.mapelTingkatFilter || "ALL";
+      const filteredMapels = state.mapelList.filter(
+        (m) => tf === "ALL" || (m.tingkat || TINGKAT_LIST).includes(tf)
+      );
+
       return `
         <div class="space-y-4 animate-fade-up">
-          <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 class="text-sm font-extrabold text-slate-900">Master Mata Pelajaran & Bobot Soal</h3>
-              <p class="text-xs text-slate-500">Atur jumlah soal PG, skor PG, jumlah Essai, dan skor maks Essai tiap mapel.</p>
+          <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-extrabold text-slate-900">Master Mata Pelajaran & Bobot Soal</h3>
+                <p class="text-xs text-slate-500">Tentukan angkatan (X / XI / XII), jumlah soal PG, skor PG, jumlah Essai, dan skor maks Essai tiap mapel.</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="btn-export-mapel" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">Export CSV</button>
+                <button type="button" id="btn-import-mapel" class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">Import CSV/Excel</button>
+                <button type="button" id="btn-add-mapel" class="px-4 py-2.5 rounded-xl bg-[#0A367F] hover:bg-[#082A66] text-white text-xs font-bold transition">+ Tambah Mapel</button>
+              </div>
             </div>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" id="btn-export-mapel" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">Export CSV</button>
-              <button type="button" id="btn-import-mapel" class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">Import Excel/CSV</button>
-              <button type="button" id="btn-add-mapel" class="px-4 py-2.5 rounded-xl bg-[#0A367F] hover:bg-[#082A66] text-white text-xs font-bold transition">+ Tambah Mapel</button>
+
+            <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+              <span class="text-[11px] font-bold text-slate-500 mr-1">Filter Angkatan:</span>
+              ${["ALL", ...TINGKAT_LIST].map((t) => `
+                <button type="button" data-mapel-tingkat="${t}" class="px-3 py-1 rounded-lg text-xs font-bold transition ${
+                  tf === t ? "bg-[#0A367F] text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }">
+                  ${t === "ALL" ? `Semua (${state.mapelList.length})` : `Kelas ${t} (${state.mapelList.filter((m) => (m.tingkat || TINGKAT_LIST).includes(t)).length})`}
+                </button>
+              `).join("")}
             </div>
           </div>
 
@@ -2425,6 +2778,7 @@
                   <tr>
                     <th class="px-4 py-3.5 border-b w-14 text-center">Urutan</th>
                     <th class="px-4 py-3.5 border-b">Nama Mata Pelajaran</th>
+                    <th class="px-4 py-3.5 border-b text-center">Angkatan</th>
                     <th class="px-4 py-3.5 border-b text-center">Tipe Penilaian</th>
                     <th class="px-4 py-3.5 border-b text-center">Soal PG × Skor</th>
                     <th class="px-4 py-3.5 border-b text-center">Soal Essai × Skor Maks</th>
@@ -2433,17 +2787,23 @@
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
-                  ${state.mapelList.length === 0 ? `
-                    <tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Belum ada data mata pelajaran.</td></tr>
-                  ` : state.mapelList.map((m) => {
+                  ${filteredMapels.length === 0 ? `
+                    <tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">Belum ada data mata pelajaran pada filter ini.</td></tr>
+                  ` : filteredMapels.map((m) => {
                     const isProd = m.tipe === "Produktif";
                     const maxPg = Math.round(m.jumlahPg * m.bobotPg * 100) / 100;
                     const maxEs = Math.round(m.jumlahEssai * m.skorMaxEssai * 100) / 100;
                     const tot = Math.round((maxPg + maxEs) * 100) / 100;
+                    const tingkats = m.tingkat || TINGKAT_LIST;
                     return `
                       <tr class="hover:bg-slate-50">
                         <td class="px-4 py-3 text-center font-bold text-slate-500 tabular-nums">${m.urutan}</td>
                         <td class="px-4 py-3 font-extrabold text-slate-900">${esc(m.nama)}</td>
+                        <td class="px-4 py-3 text-center">
+                          <div class="flex flex-wrap justify-center gap-1">
+                            ${tingkats.map((t) => `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-extrabold text-[10px]">${esc(t)}</span>`).join("")}
+                          </div>
+                        </td>
                         <td class="px-4 py-3 text-center">
                           <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isProd ? "bg-purple-100 text-purple-800" : "bg-blue-100 text-blue-800"}">
                             ${esc(m.tipe)}
@@ -2650,7 +3010,7 @@
                         <td class="px-3 py-2.5 text-center font-bold text-slate-500 border-r sticky left-0 bg-white z-10 tabular-nums">${idx + 1}</td>
                         <td class="px-3.5 py-2.5 border-r sticky left-11 bg-white z-10 sticky-col-shadow">
                           <div class="font-bold text-slate-900 truncate max-w-[220px]" title="${esc(s.nama)}">${esc(s.nama)}</div>
-                          <div class="text-[10px] font-mono text-slate-500">${esc(s.nisn || "-")}</div>
+                          <div class="text-[10px] font-mono text-slate-500">NIS: ${esc(s.nis || "-")}${s.nisn ? ` • NISN: ${esc(s.nisn)}` : ""}</div>
                         </td>
 
                         <td class="px-1.5 py-2 border-r ${tugasEditable ? "bg-white" : "bg-slate-100"}">
@@ -2847,7 +3207,7 @@
         const internalStudents = Array.isArray(kelasObj.siswa) ? kelasObj.siswa : [];
 
         state.gradeStudents = internalStudents.map((s) => {
-          const saved = scoresMap[s.nisn] || {};
+          const saved = getStudentScoreEntry(scoresMap, s) || {};
           const rawEs = String(saved.essaiAsas || "");
           const parsedEs = rawEs
             ? rawEs.split(",").map((x) => x.trim())
@@ -2855,6 +3215,7 @@
           const essaiArr = Array.from({ length: jmlEssai }, (_, i) => parsedEs[i] || "0");
 
           const row = {
+            nis: s.nis || "",
             nisn: s.nisn || "",
             nama: s.nama || "",
             tugas1: saved.tugas1 ?? "",
@@ -2906,7 +3267,7 @@
           <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
             <div>
               <h3 class="text-sm font-extrabold text-slate-900">Konversi Otomatis Nilai ke Urutan E-Raport Dapodik</h3>
-              <p class="text-xs text-slate-500">Nilai yang Anda input pada urutan internal otomatis dicocokkan berdasarkan <strong>NISN & Nama</strong> dan disusun mengikuti urutan Dapodik.</p>
+              <p class="text-xs text-slate-500">Nilai yang Anda input pada urutan internal otomatis dicocokkan berdasarkan <strong>NIS / NISN & Nama</strong> dan disusun mengikuti urutan Dapodik.</p>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
@@ -2951,8 +3312,9 @@
                 <table class="w-full text-xs text-left border-collapse">
                   <thead class="bg-slate-100 text-slate-700 uppercase font-bold">
                     <tr>
-                      <th class="px-4 py-3 border-b w-16 text-center">No Dapodik</th>
-                      <th class="px-4 py-3 border-b w-36">NISN</th>
+                      <th class="px-3 py-3 border-b w-14 text-center">No</th>
+                      <th class="px-3 py-3 border-b w-28">NIS</th>
+                      <th class="px-3 py-3 border-b w-36">NISN</th>
                       <th class="px-4 py-3 border-b">Nama Siswa (Urutan Dapodik)</th>
                       <th class="px-4 py-3 border-b text-center w-28">Status Sinkron</th>
                       <th class="px-4 py-3 border-b text-center w-28 bg-emerald-100">Nilai Akhir</th>
@@ -2960,14 +3322,15 @@
                   </thead>
                   <tbody class="divide-y divide-slate-100">
                     ${rep.rows.length === 0 ? `
-                      <tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Admin belum mengimpor List Siswa Dapodik untuk kelas ini.</td></tr>
+                      <tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Admin belum mengimpor List Siswa Dapodik untuk kelas ini.</td></tr>
                     ` : rep.rows.map((r) => {
                       const hasVal = r.nilaiAkhir !== "";
                       const isPass = hasVal && Number(r.nilaiAkhir) >= kkm;
                       return `
                         <tr class="hover:bg-slate-50">
-                          <td class="px-4 py-2.5 text-center font-bold text-slate-500 tabular-nums">${r.no}</td>
-                          <td class="px-4 py-2.5 font-mono font-bold text-slate-800">${esc(r.nisn)}</td>
+                          <td class="px-3 py-2.5 text-center font-bold text-slate-500 tabular-nums">${r.no}</td>
+                          <td class="px-3 py-2.5 font-mono font-bold text-slate-700">${esc(r.nis || "-")}</td>
+                          <td class="px-3 py-2.5 font-mono font-bold text-slate-800">${esc(r.nisn || "-")}</td>
                           <td class="px-4 py-2.5 font-bold text-slate-900">${esc(r.nama)}</td>
                           <td class="px-4 py-2.5 text-center">
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -3009,10 +3372,7 @@
         const sync = analyzeClassSync(kelasObj);
 
         const rows = sync.dapodikRows.map((dRow) => {
-          let scoreEntry = dRow.nisn ? scoresMap[dRow.nisn] : null;
-          if (!scoreEntry && dRow.matchedInternal?.nisn) {
-            scoreEntry = scoresMap[dRow.matchedInternal.nisn];
-          }
+          const scoreEntry = getStudentScoreEntry(scoresMap, dRow, dRow.matchedInternal);
           const nilaiAkhir =
             scoreEntry && scoreEntry.nilaiAkhir !== undefined && scoreEntry.nilaiAkhir !== ""
               ? String(scoreEntry.nilaiAkhir)
@@ -3020,11 +3380,13 @@
 
           let status = "Cocok";
           if (dRow.matchType === "missing_internal") status = "Tidak Ada di Internal";
-          else if (dRow.matchType === "name_diff") status = "Cocok (NISN)";
+          else if (dRow.matchType === "name_diff") status = "Karakter Nama Beda";
+          else if (dRow.matchType === "nis_diff") status = "NIS Berbeda";
           else if (!nilaiAkhir) status = "Belum Dinilai";
 
           return {
             no: dRow.dapodikIndex,
+            nis: dRow.nis,
             nisn: dRow.nisn,
             nama: dRow.nama,
             status,
@@ -3193,7 +3555,7 @@
                         <td class="px-3 py-2.5 text-center font-bold text-slate-500 border-r sticky left-0 bg-white z-10 tabular-nums">${idx + 1}</td>
                         <td class="px-4 py-2.5 border-r sticky left-11 bg-white z-10 sticky-col-shadow">
                           <div class="font-bold text-slate-900">${esc(r.nama)}</div>
-                          <div class="text-[10px] font-mono text-slate-500">${esc(r.nisn || "-")}</div>
+                          <div class="text-[10px] font-mono text-slate-500">${esc(r.nisn || r.nis || "-")}</div>
                         </td>
                         ${ld.mapels.map((m) => {
                           const val = r.scores[m.id];
@@ -3233,12 +3595,15 @@
             ? (kelasObj.siswaDapodik || [])
             : (kelasObj.siswa || []);
 
+        const classTingkat = normalizeTingkat(kelasObj.tingkat, kelasObj.nama);
+        const classMapels = state.mapelList.filter((m) => (m.tingkat || TINGKAT_LIST).includes(classTingkat));
+
         const rows = studentSource.map((s) => {
           const scores = {};
           const nums = [];
-          state.mapelList.forEach((m) => {
+          classMapels.forEach((m) => {
             const mScores = byMapel.get(m.id) || {};
-            const entry = mScores[s.nisn];
+            const entry = getStudentScoreEntry(mScores, s);
             const val = entry && entry.nilaiAkhir !== "" && entry.nilaiAkhir !== undefined ? String(entry.nilaiAkhir) : "";
             scores[m.id] = val;
             if (val !== "" && !isNaN(Number(val))) {
@@ -3247,6 +3612,7 @@
           });
           const rataRata = nums.length > 0 ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : "-";
           return {
+            nis: s.nis || "",
             nisn: s.nisn || "",
             nama: s.nama || "",
             scores,
@@ -3258,7 +3624,7 @@
           kelasId: kelasObj.id,
           kelasNama: kelasObj.nama,
           orderType: state.legerOrderType,
-          mapels: state.mapelList,
+          mapels: classMapels,
           rows,
         };
       } catch (err) {
@@ -3419,7 +3785,7 @@
           "Template_Guru_Pengajar_KORSA.csv",
           ["Kode_Guru", "Password_TglLahir", "Nama_Guru", "Kelas_Diampu", "Mapel_Diampu"],
           [
-            ["20221114", "15081985", "Budi Santoso, S.Pd", "XI DKV 1, X RPL 1", "Matematika"],
+            ["20221114", "15081985", "Budi Santoso, S.Pd", "XI DKV 1, X RPL 1", "Matematika, Bahasa Indonesia"],
             ["20230101", "10051990", "Siti Aminah, M.Pd", "XI DKV 1", "Desain Komunikasi Visual"],
           ],
           [0, 1]
@@ -3502,7 +3868,7 @@
       document.getElementById("impg-submit").onclick = async () => {
         const resolveIds = (rawStr, list) =>
           rawStr
-            .split(",")
+            .split(/[,;|]+/)
             .map((x) => x.trim())
             .filter(Boolean)
             .map((token) => {
@@ -3685,7 +4051,7 @@
       document.getElementById("impw-submit").onclick = async () => {
         const resolveIds = (rawStr, list) =>
           rawStr
-            .split(",")
+            .split(/[,;|]+/)
             .map((x) => x.trim())
             .filter(Boolean)
             .map((token) => {
@@ -3723,7 +4089,7 @@
       const k = existing || {
         id: "",
         nama: "",
-        tingkat: "XI",
+        tingkat: state.kelasTingkatFilter || "X",
         urutan: state.kelasList.length + 1,
         siswa: [],
         siswaDapodik: [],
@@ -3739,8 +4105,10 @@
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Tingkat</label>
-                <input type="text" id="mk-tingkat" value="${esc(k.tingkat)}" placeholder="X / XI / XII" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+                <label class="block text-xs font-bold text-slate-700 mb-1">Angkatan / Tingkat</label>
+                <select id="mk-tingkat" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold">
+                  ${TINGKAT_LIST.map((t) => `<option value="${t}" ${normalizeTingkat(k.tingkat, k.nama) === t ? "selected" : ""}>Kelas ${t}</option>`).join("")}
+                </select>
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">Urutan</label>
@@ -3768,9 +4136,10 @@
             ...k,
             id,
             nama,
-            tingkat,
+            tingkat: normalizeTingkat(tingkat, nama),
             urutan,
           });
+          state.kelasTingkatFilter = normalizeTingkat(tingkat, nama);
           state.selectedKelasMasterId = id;
           closeModal();
           showToast("Data kelas disimpan.", "success");
@@ -3847,7 +4216,7 @@
 
     function openSiswaModal(kelasObj, listType, editIdx = null) {
       const targetArr = listType === "dapodik" ? [...(kelasObj.siswaDapodik || [])] : [...(kelasObj.siswa || [])];
-      const existing = editIdx !== null ? targetArr[editIdx] : { nisn: "", nama: "" };
+      const existing = editIdx !== null ? normalizeStudentRecord(targetArr[editIdx]) : { nis: "", nisn: "", nama: "" };
 
       openModal(`
         <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 p-6 animate-fade-up">
@@ -3855,9 +4224,15 @@
             ${editIdx !== null ? "Edit Siswa" : "Tambah Siswa"} (${listType === "dapodik" ? "List Dapodik" : "List Internal"})
           </h3>
           <form id="form-modal-siswa" class="space-y-4">
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">NISN</label>
-              <input type="text" id="ms-nisn" value="${esc(existing.nisn)}" placeholder="0081234501" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono font-bold" required />
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">NIS Lokal</label>
+                <input type="text" id="ms-nis" value="${esc(existing.nis)}" placeholder="24001" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono font-bold" required />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">NISN ${listType === "dapodik" ? "(Wajib)" : "(Opsional)"}</label>
+                <input type="text" id="ms-nisn" value="${esc(existing.nisn)}" placeholder="0081234501" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono font-bold" ${listType === "dapodik" ? "required" : ""} />
+              </div>
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Nama Siswa</label>
@@ -3874,20 +4249,22 @@
       document.getElementById("ms-cancel").onclick = closeModal;
       document.getElementById("form-modal-siswa").onsubmit = async (e) => {
         e.preventDefault();
+        const nis = document.getElementById("ms-nis").value.trim();
         const nisn = document.getElementById("ms-nisn").value.trim();
         const nama = document.getElementById("ms-nama").value.trim();
 
-        if (editIdx !== null) targetArr[editIdx] = { nisn, nama };
-        else targetArr.push({ nisn, nama });
+        if (editIdx !== null) targetArr[editIdx] = { nis, nisn, nama };
+        else targetArr.push({ nis, nisn, nama });
 
         try {
-          await DataService.saveKelas({
+          const synced = syncNisnForClassObject({
             ...kelasObj,
             siswa: listType === "dapodik" ? (kelasObj.siswa || []) : targetArr,
             siswaDapodik: listType === "dapodik" ? targetArr : (kelasObj.siswaDapodik || []),
           });
+          await DataService.saveKelas(synced.kelasObj);
           closeModal();
-          showToast("Data siswa disimpan.", "success");
+          showToast("Data siswa disimpan & disinkronkan.", "success");
           renderApp();
         } catch (err) {
           showToast(err.message || "Gagal menyimpan siswa.", "error");
@@ -3903,33 +4280,34 @@
         <div class="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-fade-up max-h-[90vh] flex flex-col">
           <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
             <div>
-              <h3 class="text-base font-extrabold text-slate-900">Import ${isDapodik ? "2. List Siswa Dapodik" : "1. List Siswa Internal"} — ${esc(kelasObj.nama)}</h3>
-              <p class="text-xs text-slate-500">Salin kolom NISN dan Nama Siswa dari Excel lalu tempel atau unggah CSV. <strong>Urutan baris hasil import tidak akan diubah.</strong></p>
+              <h3 class="text-base font-extrabold text-slate-900">Import ${isDapodik ? "List Siswa Dapodik" : "List Siswa Internal"} — ${esc(kelasObj.nama)}</h3>
+              <p class="text-xs text-slate-500">
+                ${isDapodik ? "Kolom: <strong>NIS, NISN, Nama_Siswa</strong>. Otomatis menyinkronkan NISN ke Internal jika NIS & Nama cocok." : "Kolom: <strong>NIS, Nama_Siswa</strong> (NISN akan terisi otomatis setelah Dapodik diimpor)."}
+              </p>
             </div>
             <button id="imp-close" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">✕</button>
           </div>
           <div class="p-6 space-y-4 overflow-y-auto custom-scroll flex-1">
             <div class="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-slate-100 border border-slate-200">
               <button type="button" id="imp-switch-internal" class="py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-between ${!isDapodik ? "bg-blue-600 text-white shadow-sm" : "text-slate-700 hover:bg-white"}">
-                <span>1. List Siswa Internal</span>
+                <span>1. List Internal (NIS + Nama)</span>
                 <span class="text-[10px] opacity-90">(${kelasObj.siswa?.length || 0})</span>
               </button>
               <button type="button" id="imp-switch-dapodik" class="py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-between ${isDapodik ? "bg-emerald-600 text-white shadow-sm" : "text-slate-700 hover:bg-white"}">
-                <span>2. List Siswa Dapodik</span>
+                <span>2. List Dapodik (NIS + NISN + Nama)</span>
                 <span class="text-[10px] opacity-90">(${kelasObj.siswaDapodik?.length || 0})</span>
               </button>
             </div>
 
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Tempel Data ${isDapodik ? "Dapodik" : "Internal"} (NISN [Tab/Koma] Nama Siswa per baris) atau Upload CSV</label>
-              <div class="mb-2 flex items-center justify-between gap-2">
-                <span class="text-[11px] text-slate-500">Bisa langsung upload file .csv hasil export Excel:</span>
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-700">Upload File CSV atau Tempel Data Excel:</span>
                 <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold cursor-pointer">
                   <span>📂 Upload File CSV</span>
                   <input type="file" id="imp-siswa-file" accept=".csv,.txt" class="hidden" />
                 </label>
               </div>
-              <textarea id="imp-text" rows="5" placeholder="0081234501&#9;Ahmad Fauzan&#10;0081234502&#9;Nadia Putri" class="w-full p-3.5 rounded-xl border border-slate-300 font-mono text-xs bg-slate-50 focus:bg-white outline-none"></textarea>
+              <textarea id="imp-text" rows="5" placeholder="${isDapodik ? "24001&#9;0081234501&#9;Ahmad Fauzan Ramadhan&#10;24002&#9;0081234502&#9;Nadia Putri Kusuma" : "24001&#9;Ahmad Fauzan Ramadhan&#10;24002&#9;Nadia Putri Kusuma"}" class="w-full p-3.5 rounded-xl border border-slate-300 font-mono text-xs bg-slate-50 focus:bg-white outline-none"></textarea>
             </div>
 
             <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
@@ -3938,7 +4316,7 @@
             </label>
 
             <div class="flex items-center justify-between text-xs">
-              <span class="text-slate-500">Mendukung 2 kolom (NISN, Nama) maupun 3 kolom dengan nomor urut di awal.</span>
+              <span class="text-slate-500">Urutan asli baris hasil import dipertahankan.</span>
               <span id="imp-count" class="font-bold text-blue-700">0 siswa valid</span>
             </div>
 
@@ -3963,15 +4341,18 @@
       const parseSiswaTextarea = () => {
         const lines = parseDelimitedLines(document.getElementById("imp-text").value);
         parsedRows = lines
-          .filter((c) => c[0] && !c[0].toLowerCase().includes("nisn") && !c[0].toLowerCase().includes("urutan"))
-          .map((c) => {
-            const isLeadingIndex = /^\d{1,3}$/.test(c[0]) && c[1] && c[2];
-            return {
-              nisn: isLeadingIndex ? c[1] : c[0],
-              nama: isLeadingIndex ? c[2] : (c[1] || ""),
-            };
+          .filter((c) => c[0] && !c[0].toLowerCase().includes("nis") && !c[0].toLowerCase().includes("urutan"))
+          .map((cols) => {
+            const c = /^\d{1,3}$/.test(cols[0]) && cols.length >= (isDapodik ? 4 : 3) ? cols.slice(1) : cols;
+            if (isDapodik) {
+              return { nis: c[0] || "", nisn: c[1] || "", nama: c[2] || "" };
+            }
+            if (c.length >= 3 && c[2]) {
+              return { nis: c[0] || "", nisn: c[1] || "", nama: c[2] || "" };
+            }
+            return { nis: c[0] || "", nisn: "", nama: c[1] || "" };
           })
-          .filter((s) => s.nisn && s.nama);
+          .filter((s) => (s.nis || s.nisn) && s.nama);
 
         document.getElementById("imp-count").textContent = `${parsedRows.length} siswa valid`;
         document.getElementById("imp-submit").disabled = parsedRows.length === 0;
@@ -3981,7 +4362,10 @@
           prevEl.innerHTML = "Pratinjau urutan siswa akan tampil di sini...";
         } else {
           prevEl.innerHTML = parsedRows
-            .map((r, idx) => `<div class="py-1 border-b border-slate-100 last:border-0 font-mono text-[11px]">${idx + 1}. <strong>${esc(r.nisn)}</strong> — ${esc(r.nama)}</div>`)
+            .map(
+              (r, idx) =>
+                `<div class="py-1 border-b border-slate-100 last:border-0 font-mono text-[11px]">${idx + 1}. NIS: <strong>${esc(r.nis || "-")}</strong>${r.nisn ? ` | NISN: <strong class="text-emerald-700">${esc(r.nisn)}</strong>` : ""} — ${esc(r.nama)}</div>`
+            )
             .join("");
         }
       };
@@ -4006,17 +4390,253 @@
         const nextArr = replaceAll ? [...parsedRows] : [...existingArr, ...parsedRows];
 
         try {
-          await DataService.saveKelas({
+          const synced = syncNisnForClassObject({
             ...kelasObj,
             siswa: isDapodik ? (kelasObj.siswa || []) : nextArr,
             siswaDapodik: isDapodik ? nextArr : (kelasObj.siswaDapodik || []),
           });
+          await DataService.saveKelas(synced.kelasObj);
           state.selectedSiswaIndices = [];
           closeModal();
-          showToast(`${parsedRows.length} siswa ${isDapodik ? "Dapodik" : "Internal"} diimpor dengan urutan tetap.`, "success");
+          showToast(
+            `${parsedRows.length} siswa ${isDapodik ? "Dapodik" : "Internal"} diimpor.${synced.syncedCount > 0 ? ` ${synced.syncedCount} NISN otomatis disinkronkan!` : ""}`,
+            "success"
+          );
           renderApp();
         } catch (err) {
           showToast(err.message || "Gagal import siswa.", "error");
+        }
+      };
+    }
+
+    function openBulkImportAngkatanModal(tingkat, listType) {
+      const isDapodik = listType === "dapodik";
+      let groupedByClass = new Map();
+      let totalParsed = 0;
+
+      openModal(`
+        <div class="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-fade-up max-h-[90vh] flex flex-col">
+          <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">Import Massal ${isDapodik ? "Siswa Dapodik" : "Siswa Internal"} — Seluruh Kelas ${esc(tingkat)}</h3>
+              <p class="text-xs text-slate-500">
+                ${isDapodik
+                  ? "Format CSV: <strong>Kelas, NIS, NISN, Nama_Siswa</strong>. NISN otomatis disinkronkan ke List Internal jika NIS & Nama cocok."
+                  : "Format CSV: <strong>Kelas, NIS, Nama_Siswa</strong>. Urutan tiap kelas persis mengikuti urutan file."}
+              </p>
+            </div>
+            <button id="impba-close" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">✕</button>
+          </div>
+
+          <div class="p-6 space-y-4 overflow-y-auto custom-scroll flex-1">
+            <div class="p-4 rounded-2xl border-2 border-dashed ${isDapodik ? "border-emerald-300 bg-emerald-50/50" : "border-blue-300 bg-blue-50/50"} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-extrabold ${isDapodik ? "text-emerald-950" : "text-blue-950"}">Upload File CSV Seluruh Angkatan Kelas ${esc(tingkat)}</div>
+                <div class="text-[11px] ${isDapodik ? "text-emerald-800" : "text-blue-800"} mt-0.5">
+                  Kolom: <span class="font-mono">${isDapodik ? "Kelas, NIS, NISN, Nama_Siswa" : "Kelas, NIS, Nama_Siswa"}</span>
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-2 shrink-0">
+                <button type="button" id="impba-template" class="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-bold">
+                  Unduh Template CSV
+                </button>
+                <label class="px-4 py-2 rounded-xl ${isDapodik ? "bg-emerald-600 hover:bg-emerald-700" : "bg-blue-600 hover:bg-blue-700"} text-white text-xs font-bold cursor-pointer shadow-sm">
+                  <span>📂 Pilih File CSV</span>
+                  <input type="file" id="impba-file" accept=".csv,.txt" class="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Atau tempel langsung dari Excel (opsional):</label>
+              <textarea id="impba-text" rows="4" placeholder="${isDapodik ? `${tingkat} DKV 1&#9;24001&#9;0081234501&#9;Ahmad Fauzan Ramadhan&#10;${tingkat} RPL 1&#9;24050&#9;0081234550&#9;Nadia Putri Kusuma` : `${tingkat} DKV 1&#9;24001&#9;Ahmad Fauzan Ramadhan&#10;${tingkat} RPL 1&#9;24050&#9;Nadia Putri Kusuma`}" class="w-full p-3 rounded-xl border border-slate-300 font-mono text-xs bg-slate-50 focus:bg-white outline-none"></textarea>
+            </div>
+
+            <div class="flex flex-wrap gap-4 text-xs">
+              <label class="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="impba-replace" checked class="rounded text-blue-600" />
+                <span>Ganti daftar pada kelas yang ada di file (pertahankan urutan persis)</span>
+              </label>
+              <label class="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="impba-autocreate" checked class="rounded text-emerald-600" />
+                <span>Otomatis buat kelas baru jika belum terdaftar di Angkatan ${esc(tingkat)}</span>
+              </label>
+            </div>
+
+            <div id="impba-summary" class="text-xs font-bold text-slate-600">Belum ada data terbaca.</div>
+            <div id="impba-preview" class="border border-slate-200 rounded-xl max-h-44 overflow-auto custom-scroll bg-slate-50/60 p-3 text-xs text-slate-500">
+              Ringkasan kelas dan siswa yang terdeteksi akan tampil di sini...
+            </div>
+          </div>
+
+          <div class="px-6 py-4 border-t border-slate-100 flex justify-end gap-2">
+            <button id="impba-cancel" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700">Batal</button>
+            <button id="impba-submit" class="px-5 py-2 rounded-xl text-xs font-bold ${isDapodik ? "bg-emerald-600" : "bg-blue-600"} text-white disabled:opacity-50" disabled>
+              Import Massal Sekarang
+            </button>
+          </div>
+        </div>
+      `);
+
+      document.getElementById("impba-close").onclick = closeModal;
+      document.getElementById("impba-cancel").onclick = closeModal;
+
+      document.getElementById("impba-template").onclick = () => {
+        if (isDapodik) {
+          downloadCSV(
+            `Template_Siswa_DAPODIK_Angkatan_${tingkat}.csv`,
+            ["Kelas", "NIS", "NISN", "Nama_Siswa"],
+            [
+              [`${tingkat} DKV 1`, "24001", "0081234501", "Ahmad Fauzan Ramadhan"],
+              [`${tingkat} DKV 1`, "24002", "0081234502", "Nadia Putri Kusuma"],
+              [`${tingkat} RPL 1`, "24050", "0081234550", "Raka Pratama Putra"],
+            ],
+            [1, 2]
+          );
+        } else {
+          downloadCSV(
+            `Template_Siswa_INTERNAL_Angkatan_${tingkat}.csv`,
+            ["Kelas", "NIS", "Nama_Siswa"],
+            [
+              [`${tingkat} DKV 1`, "24001", "Ahmad Fauzan Ramadhan"],
+              [`${tingkat} DKV 1`, "24002", "Nadia Putri Kusuma"],
+              [`${tingkat} RPL 1`, "24050", "Raka Pratama Putra"],
+            ],
+            [1]
+          );
+        }
+      };
+
+      const parseBulkText = (rawText) => {
+        const lines = parseDelimitedLines(rawText);
+        groupedByClass = new Map();
+        totalParsed = 0;
+
+        lines.forEach((cols) => {
+          if (!cols[0]) return;
+          const h0 = cols[0].toLowerCase();
+          if (h0.includes("kelas") || h0.includes("rombel") || h0 === "no" || h0.includes("urutan")) return;
+
+          const c = /^\d{1,3}$/.test(cols[0]) && cols.length >= (isDapodik ? 5 : 4) ? cols.slice(1) : cols;
+          const kelasNama = String(c[0] || "").trim();
+          if (!kelasNama) return;
+
+          let student = null;
+          if (isDapodik) {
+            student = { nis: String(c[1] || "").trim(), nisn: String(c[2] || "").trim(), nama: String(c[3] || "").trim() };
+          } else {
+            if (c.length >= 4 && c[3]) {
+              student = { nis: String(c[1] || "").trim(), nisn: String(c[2] || "").trim(), nama: String(c[3] || "").trim() };
+            } else {
+              student = { nis: String(c[1] || "").trim(), nisn: "", nama: String(c[2] || "").trim() };
+            }
+          }
+
+          if (!student.nama || (!student.nis && !student.nisn)) return;
+
+          if (!groupedByClass.has(kelasNama)) groupedByClass.set(kelasNama, []);
+          groupedByClass.get(kelasNama).push(student);
+          totalParsed++;
+        });
+
+        document.getElementById("impba-summary").innerHTML =
+          `Terbaca <strong class="text-slate-900">${totalParsed} siswa</strong> tersebar di <strong class="text-blue-700">${groupedByClass.size} kelas</strong>.`;
+        document.getElementById("impba-submit").disabled = totalParsed === 0;
+
+        const prevEl = document.getElementById("impba-preview");
+        if (totalParsed === 0) {
+          prevEl.innerHTML = `<span class="text-rose-600 font-bold">Belum ada baris valid ditemukan. Pastikan kolom sesuai format.</span>`;
+        } else {
+          let html = "";
+          groupedByClass.forEach((students, kNama) => {
+            html += `
+              <div class="mb-2.5 pb-2 border-b border-slate-200 last:border-0">
+                <div class="font-extrabold text-slate-900 text-xs">${esc(kNama)} <span class="text-blue-700">(${students.length} siswa)</span></div>
+                <div class="text-[11px] font-mono text-slate-600 mt-1 space-y-0.5">
+                  ${students.slice(0, 3).map((s, i) => `<div>${i + 1}. NIS: ${esc(s.nis || "-")}${s.nisn ? ` | NISN: ${esc(s.nisn)}` : ""} — ${esc(s.nama)}</div>`).join("")}
+                  ${students.length > 3 ? `<div class="text-slate-400 italic">... dan ${students.length - 3} siswa lainnya (urutan terjaga)</div>` : ""}
+                </div>
+              </div>
+            `;
+          });
+          prevEl.innerHTML = html;
+        }
+      };
+
+      document.getElementById("impba-file").addEventListener("change", (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = (ev) => {
+          const txt = ev.target?.result || "";
+          document.getElementById("impba-text").value = txt;
+          parseBulkText(txt);
+        };
+        r.readAsText(f);
+      });
+
+      document.getElementById("impba-text").addEventListener("input", () => {
+        parseBulkText(document.getElementById("impba-text").value);
+      });
+
+      document.getElementById("impba-submit").onclick = async () => {
+        if (totalParsed === 0) return;
+        const replaceAll = document.getElementById("impba-replace").checked;
+        const autoCreate = document.getElementById("impba-autocreate").checked;
+        const btn = document.getElementById("impba-submit");
+        btn.disabled = true;
+        btn.textContent = "Memproses Import...";
+
+        try {
+          let processedClasses = 0;
+          let totalSyncedNisn = 0;
+          let skippedClasses = [];
+          let nextOrder = state.kelasList.length + 1;
+
+          for (const [kelasNama, importedStudents] of groupedByClass.entries()) {
+            let targetKelas = state.kelasList.find(
+              (k) => normalizeName(k.nama) === normalizeName(kelasNama)
+            );
+
+            if (!targetKelas) {
+              if (!autoCreate) {
+                skippedClasses.push(kelasNama);
+                continue;
+              }
+              targetKelas = {
+                id: `kelas_${slugifyId(kelasNama)}`,
+                nama: kelasNama,
+                tingkat: normalizeTingkat(tingkat, kelasNama),
+                urutan: nextOrder++,
+                siswa: [],
+                siswaDapodik: [],
+              };
+            }
+
+            const prevList = isDapodik ? [...(targetKelas.siswaDapodik || [])] : [...(targetKelas.siswa || [])];
+            const finalList = replaceAll ? [...importedStudents] : [...prevList, ...importedStudents];
+
+            const synced = syncNisnForClassObject({
+              ...targetKelas,
+              siswa: isDapodik ? (targetKelas.siswa || []) : finalList,
+              siswaDapodik: isDapodik ? finalList : (targetKelas.siswaDapodik || []),
+            });
+
+            await DataService.saveKelas(synced.kelasObj);
+            processedClasses++;
+            totalSyncedNisn += synced.syncedCount;
+          }
+
+          closeModal();
+          let msg = `Import massal selesai: ${totalParsed} siswa ke ${processedClasses} kelas.`;
+          if (totalSyncedNisn > 0) msg += ` ${totalSyncedNisn} NISN otomatis tersinkron ke Internal!`;
+          if (skippedClasses.length > 0) msg += ` (${skippedClasses.length} kelas dilewati karena belum dibuat).`;
+          showToast(msg, "success");
+          renderApp();
+        } catch (err) {
+          showToast(err.message || "Gagal import massal angkatan.", "error");
+          btn.disabled = false;
+          btn.textContent = "Import Massal Sekarang";
         }
       };
     }
@@ -4029,6 +4649,7 @@
         : {
             nama: "",
             tipe: "Kustom",
+            tingkat: state.mapelTingkatFilter !== "ALL" ? [state.mapelTingkatFilter] : [...TINGKAT_LIST],
             jumlahPg: 30,
             bobotPg: 2,
             jumlahEssai: 5,
@@ -4037,7 +4658,7 @@
           };
 
       openModal(`
-        <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 p-6 animate-fade-up">
+        <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 p-6 animate-fade-up max-h-[90vh] overflow-y-auto custom-scroll">
           <h3 class="text-base font-extrabold text-slate-900 mb-4">${existing ? "Edit Mata Pelajaran" : "Tambah Mata Pelajaran"}</h3>
           <form id="form-mapel-modal" class="space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -4048,6 +4669,18 @@
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">Urutan Leger</label>
                 <input type="number" id="mm-urutan" value="${esc(m.urutan)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold tabular-nums" required />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1.5">Berlaku untuk Angkatan (Kelas)</label>
+              <div class="flex flex-wrap gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                ${TINGKAT_LIST.map((t) => `
+                  <label class="inline-flex items-center gap-2 text-xs font-extrabold text-slate-800 cursor-pointer">
+                    <input type="checkbox" name="mm-tingkat" value="${t}" ${(m.tingkat || TINGKAT_LIST).includes(t) ? "checked" : ""} class="rounded text-[#0A367F]" />
+                    <span>Kelas ${t}</span>
+                  </label>
+                `).join("")}
               </div>
             </div>
 
@@ -4135,6 +4768,10 @@
         const nama = document.getElementById("mm-nama").value.trim();
         const tipe = document.getElementById("mm-tipe").value;
         const urutan = Number(document.getElementById("mm-urutan").value) || state.mapelList.length + 1;
+        const selectedTingkat = Array.from(document.querySelectorAll('input[name="mm-tingkat"]:checked')).map((el) => el.value);
+        if (selectedTingkat.length === 0) {
+          return showToast("Pilih minimal satu angkatan (Kelas X / XI / XII).", "warning");
+        }
         const isProd = tipe === "Produktif";
 
         const id = existing ? existing.id : `mapel_${slugifyId(nama)}`;
@@ -4143,6 +4780,7 @@
             id,
             nama,
             tipe: isProd ? "Produktif" : "Kustom",
+            tingkat: selectedTingkat,
             jumlahPg: isProd ? 0 : Number(document.getElementById("mm-jml-pg").value) || 0,
             bobotPg: isProd ? 0 : Number(document.getElementById("mm-bobot-pg").value) || 0,
             jumlahEssai: isProd ? 0 : Number(document.getElementById("mm-jml-es").value) || 0,
@@ -4164,13 +4802,20 @@
         <div class="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-fade-up max-h-[90vh] flex flex-col">
           <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
             <div>
-              <h3 class="text-base font-extrabold text-slate-900">Import Mata Pelajaran (Excel / CSV)</h3>
-              <p class="text-xs text-slate-500">Format: Nama_Mapel [Tab] Tipe (Kustom / Produktif) [Tab] Jml_PG [Tab] Skor_PG [Tab] Jml_Essai [Tab] Skor_Essai</p>
+              <h3 class="text-base font-extrabold text-slate-900">Import Mata Pelajaran (CSV / Excel)</h3>
+              <p class="text-xs text-slate-500">Format: Nama_Mapel, Tipe (Kustom/Produktif), Jml_PG, Skor_PG, Jml_Essai, Skor_Essai, Angkatan (cth: X, XI, XII)</p>
             </div>
             <button id="imp-m-close" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">✕</button>
           </div>
           <div class="p-6 space-y-4 overflow-y-auto custom-scroll flex-1">
-            <textarea id="imp-m-text" rows="5" placeholder="Matematika&#9;Kustom&#9;25&#9;2.4&#9;5&#9;8&#10;Bahasa Indonesia&#9;Kustom&#9;30&#9;2&#9;5&#9;8&#10;Desain Grafis&#9;Produktif&#9;0&#9;0&#9;0&#9;0" class="w-full p-3.5 rounded-xl border border-slate-300 font-mono text-xs bg-slate-50 focus:bg-white outline-none"></textarea>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-bold text-slate-600">Unggah file .csv atau tempel data Excel di bawah:</span>
+              <label class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                <span>📂 Upload CSV Mapel</span>
+                <input type="file" id="imp-m-file" accept=".csv,.txt" class="hidden" />
+              </label>
+            </div>
+            <textarea id="imp-m-text" rows="5" placeholder="Matematika&#9;Kustom&#9;25&#9;2.4&#9;5&#9;8&#9;X, XI, XII&#10;Desain Grafis&#9;Produktif&#9;0&#9;0&#9;0&#9;0&#9;XI, XII" class="w-full p-3.5 rounded-xl border border-slate-300 font-mono text-xs bg-slate-50 focus:bg-white outline-none"></textarea>
             <div class="flex items-center justify-between text-xs">
               <span class="text-slate-500">Urutan mata pelajaran dipertahankan sesuai urutan baris import.</span>
               <span id="imp-m-count" class="font-bold text-blue-700">0 mapel valid</span>
@@ -4186,10 +4831,8 @@
         </div>
       `);
 
-      document.getElementById("imp-m-close").onclick = closeModal;
-      document.getElementById("imp-m-cancel").onclick = closeModal;
-      document.getElementById("imp-m-text").addEventListener("input", () => {
-        const lines = parseDelimitedLines(document.getElementById("imp-m-text").value);
+      const parseMapelText = (raw) => {
+        const lines = parseDelimitedLines(raw);
         parsedRows = lines
           .filter((cols) => cols[0] && !cols[0].toLowerCase().includes("nama_mapel") && !cols[0].toLowerCase().includes("urutan"))
           .map((cols) => {
@@ -4206,6 +4849,7 @@
               bobotPg: c[3] !== undefined && c[3] !== "" ? Number(c[3]) : (isProd ? 0 : 2),
               jumlahEssai: c[4] !== undefined && c[4] !== "" ? Number(c[4]) : (isProd ? 0 : 5),
               skorMaxEssai: c[5] !== undefined && c[5] !== "" ? Number(c[5]) : (isProd ? 0 : 8),
+              tingkat: parseTingkatList(c[6]),
             };
           });
 
@@ -4216,9 +4860,26 @@
           prevEl.innerHTML = "Pratinjau mapel akan tampil di sini...";
         } else {
           prevEl.innerHTML = parsedRows
-            .map((r, i) => `<div class="py-1 border-b border-slate-100 last:border-0 text-[11px]">${i + 1}. <strong>${esc(r.nama)}</strong> — ${esc(r.tipe)} (PG: ${r.jumlahPg}×${r.bobotPg}, Essai: ${r.jumlahEssai}×${r.skorMaxEssai})</div>`)
+            .map((r, i) => `<div class="py-1 border-b border-slate-100 last:border-0 text-[11px]">${i + 1}. <strong>${esc(r.nama)}</strong> [${esc(r.tingkat.join(", "))}] — ${esc(r.tipe)} (PG: ${r.jumlahPg}×${r.bobotPg}, Essai: ${r.jumlahEssai}×${r.skorMaxEssai})</div>`)
             .join("");
         }
+      };
+
+      document.getElementById("imp-m-close").onclick = closeModal;
+      document.getElementById("imp-m-cancel").onclick = closeModal;
+      document.getElementById("imp-m-file").addEventListener("change", (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = (ev) => {
+          const txt = ev.target?.result || "";
+          document.getElementById("imp-m-text").value = txt;
+          parseMapelText(txt);
+        };
+        r.readAsText(f);
+      });
+      document.getElementById("imp-m-text").addEventListener("input", () => {
+        parseMapelText(document.getElementById("imp-m-text").value);
       });
 
       document.getElementById("imp-m-submit").onclick = async () => {
@@ -4281,9 +4942,67 @@
       document.getElementById("btn-logout-desktop")?.addEventListener("click", handleLogout);
       document.getElementById("btn-logout-mobile")?.addEventListener("click", handleLogout);
 
-      // Admin Dashboard Jump Sync
+      // Switch Role Cepat (Bagi Guru yang Merangkap Wali Kelas)
+      const handleSwitchRole = async () => {
+        if (!state.session?.guruDoc) return;
+        const nextRole = state.session.role === "Guru" ? "Wali Kelas" : "Guru";
+        state.session = { ...state.session, role: nextRole };
+        state.gradeLoaded = false;
+        state.dapodikReport = null;
+        state.legerData = null;
+
+        if (nextRole === "Wali Kelas") {
+          state.activeMenu = "wali-leger";
+          const wClasses = getAvailableClassesForSession();
+          if (wClasses.length > 0) {
+            state.legerKelasId = wClasses[0].id;
+            await prepareLegerData(state.legerKelasId);
+            showToast("Beralih ke mode Wali Kelas.", "info");
+            return;
+          }
+        } else {
+          state.activeMenu = "guru-input";
+        }
+        showToast(`Beralih ke mode ${nextRole === "Guru" ? "Guru Pengajar" : "Wali Kelas"}.`, "info");
+        renderApp();
+      };
+      document.getElementById("btn-switch-role-desktop")?.addEventListener("click", handleSwitchRole);
+      document.getElementById("btn-switch-role-top")?.addEventListener("click", handleSwitchRole);
+
+      // Admin Dashboard Overview Controls (Angkatan Matrix & Sync NISN)
+      document.querySelectorAll("[data-overview-tingkat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.overviewTingkat = btn.dataset.overviewTingkat;
+          renderApp();
+        });
+      });
+
+      const syncAllNisnForClasses = async (targetClasses) => {
+        let totalSynced = 0;
+        let updatedClasses = 0;
+        for (const k of targetClasses) {
+          const res = syncNisnForClassObject(k);
+          if (res.changed) {
+            await DataService.saveKelas(res.kelasObj);
+            updatedClasses++;
+            totalSynced += res.syncedCount;
+          }
+        }
+        if (updatedClasses > 0) {
+          showToast(`Sinkronisasi selesai: ${totalSynced} NISN disalin ke List Internal pada ${updatedClasses} kelas.`, "success");
+        } else {
+          showToast("Seluruh NISN yang cocok (NIS + Nama) sudah tersinkron.", "info");
+        }
+        renderApp();
+      };
+
+      document.getElementById("btn-sync-all-nisn-overview")?.addEventListener("click", () => {
+        syncAllNisnForClasses(state.kelasList);
+      });
+
       document.querySelectorAll("[data-jump-sync]").forEach((btn) => {
         btn.addEventListener("click", () => {
+          state.kelasTingkatFilter = btn.dataset.jumpTingkat || "X";
           state.selectedKelasMasterId = btn.dataset.jumpSync;
           state.kelasSubTab = "sync";
           state.activeMenu = "admin-kelas";
@@ -4347,6 +5066,12 @@
       });
 
       // Admin: Wali Kelas
+      document.querySelectorAll("[data-wali-tingkat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.waliTingkatFilter = btn.dataset.waliTingkat;
+          renderApp();
+        });
+      });
       document.getElementById("search-wali")?.addEventListener("input", (e) => {
         state.waliSearch = e.target.value;
         renderApp();
@@ -4400,6 +5125,24 @@
       });
 
       // Admin: Kelas & Siswa
+      document.querySelectorAll("[data-kelas-tingkat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kelasTingkatFilter = btn.dataset.kelasTingkat;
+          state.selectedSiswaIndices = [];
+          renderApp();
+        });
+      });
+      document.getElementById("btn-bulk-import-internal-angkatan")?.addEventListener("click", () => {
+        openBulkImportAngkatanModal(state.kelasTingkatFilter || "X", "internal");
+      });
+      document.getElementById("btn-bulk-import-dapodik-angkatan")?.addEventListener("click", () => {
+        openBulkImportAngkatanModal(state.kelasTingkatFilter || "X", "dapodik");
+      });
+      document.getElementById("btn-sync-nisn-angkatan")?.addEventListener("click", () => {
+        const tf = state.kelasTingkatFilter || "X";
+        const targets = state.kelasList.filter((k) => normalizeTingkat(k.tingkat, k.nama) === tf);
+        syncAllNisnForClasses(targets);
+      });
       document.getElementById("btn-add-kelas")?.addEventListener("click", () => openKelasModal(null));
       document.getElementById("btn-import-kelas")?.addEventListener("click", () => openImportKelasModal());
       document.getElementById("btn-export-kelas")?.addEventListener("click", () => {
@@ -4464,6 +5207,10 @@
       const activeKelas = state.kelasList.find((k) => k.id === state.selectedKelasMasterId);
       const activeListType = state.kelasSubTab === "dapodik" ? "dapodik" : "internal";
 
+      document.getElementById("btn-sync-nisn-class")?.addEventListener("click", () => {
+        if (activeKelas) syncAllNisnForClasses([activeKelas]);
+      });
+
       document.getElementById("btn-add-siswa")?.addEventListener("click", () => activeKelas && openSiswaModal(activeKelas, activeListType, null));
       document.getElementById("btn-import-siswa-internal")?.addEventListener("click", () => activeKelas && openImportSiswaModal(activeKelas, "internal"));
       document.getElementById("btn-import-siswa-dapodik")?.addEventListener("click", () => activeKelas && openImportSiswaModal(activeKelas, "dapodik"));
@@ -4472,9 +5219,9 @@
         const arr = activeListType === "dapodik" ? (activeKelas.siswaDapodik || []) : (activeKelas.siswa || []);
         downloadCSV(
           `Siswa_${activeListType.toUpperCase()}_${slugifyId(activeKelas.nama)}.csv`,
-          ["Urutan", "NISN", "Nama_Siswa"],
-          arr.map((s, idx) => [idx + 1, String(s.nisn || ""), s.nama]),
-          [1]
+          ["Urutan", "NIS", "NISN", "Nama_Siswa"],
+          arr.map((s, idx) => [idx + 1, String(s.nis || ""), String(s.nisn || ""), s.nama]),
+          [1, 2]
         );
       });
 
@@ -4484,7 +5231,13 @@
         const q = state.siswaSearch.toLowerCase().trim();
         const visibleIndices = rawList
           .map((s, idx) => ({ ...s, idx }))
-          .filter((s) => !q || String(s.nisn || "").toLowerCase().includes(q) || String(s.nama || "").toLowerCase().includes(q))
+          .filter(
+            (s) =>
+              !q ||
+              String(s.nis || "").toLowerCase().includes(q) ||
+              String(s.nisn || "").toLowerCase().includes(q) ||
+              String(s.nama || "").toLowerCase().includes(q)
+          )
           .map((s) => s.idx);
 
         const set = new Set(state.selectedSiswaIndices || []);
@@ -4571,7 +5324,7 @@
 
           openConfirmModal(
             "Hapus Siswa",
-            `Yakin ingin menghapus siswa "${target.nama}" (${target.nisn})?`,
+            `Yakin ingin menghapus siswa "${target.nama}" (${target.nisn || target.nis})?`,
             "Ya, Hapus",
             async () => {
               arr.splice(idx, 1);
@@ -4589,12 +5342,18 @@
       });
 
       // Admin: Mata Pelajaran
+      document.querySelectorAll("[data-mapel-tingkat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.mapelTingkatFilter = btn.dataset.mapelTingkat;
+          renderApp();
+        });
+      });
       document.getElementById("btn-add-mapel")?.addEventListener("click", () => openMapelModal(null));
       document.getElementById("btn-import-mapel")?.addEventListener("click", () => openImportMapelModal());
       document.getElementById("btn-export-mapel")?.addEventListener("click", () => {
         downloadCSV(
           "Master_Mata_Pelajaran_KORSA.csv",
-          ["Urutan", "Nama_Mapel", "Tipe", "Jumlah_PG", "Skor_PG", "Jumlah_Essai", "Skor_Max_Essai"],
+          ["Urutan", "Nama_Mapel", "Tipe", "Jumlah_PG", "Skor_PG", "Jumlah_Essai", "Skor_Max_Essai", "Angkatan"],
           state.mapelList.map((m, idx) => [
             idx + 1,
             m.nama,
@@ -4603,6 +5362,7 @@
             m.bobotPg,
             m.jumlahEssai,
             m.skorMaxEssai,
+            (m.tingkat || TINGKAT_LIST).join(", "),
           ])
         );
       });
@@ -4750,8 +5510,11 @@
         try {
           const scoresMap = {};
           state.gradeStudents.forEach((r) => {
-            if (!r.nisn) return;
-            scoresMap[r.nisn] = {
+            const key = String(r.nis || r.nisn || "").trim();
+            if (!key) return;
+            scoresMap[key] = {
+              nis: r.nis || "",
+              nisn: r.nisn || "",
               nama: r.nama,
               tugas1: r.tugas1,
               tugas2: r.tugas2,
@@ -4804,9 +5567,9 @@
         const rep = state.dapodikReport;
         downloadCSV(
           `Ready_ERaport_${slugifyId(rep.kelasNama)}_${slugifyId(rep.mapelNama)}.csv`,
-          ["No_Dapodik", "NISN", "Nama_Siswa_Dapodik", "Status_Sinkron", "Nilai_Akhir"],
-          rep.rows.map((r) => [r.no, String(r.nisn || ""), r.nama, r.status, r.nilaiAkhir]),
-          [1]
+          ["No_Dapodik", "NIS", "NISN", "Nama_Siswa_Dapodik", "Status_Sinkron", "Nilai_Akhir"],
+          rep.rows.map((r) => [r.no, String(r.nis || ""), String(r.nisn || ""), r.nama, r.status, r.nilaiAkhir]),
+          [1, 2]
         );
       });
 
@@ -4827,15 +5590,16 @@
         const ld = state.legerData;
         downloadCSV(
           `Leger_${slugifyId(ld.kelasNama)}_${ld.orderType}.csv`,
-          ["No", "NISN", "Nama_Siswa", ...ld.mapels.map((m) => m.nama), "Rata_Rata"],
+          ["No", "NIS", "NISN", "Nama_Siswa", ...ld.mapels.map((m) => m.nama), "Rata_Rata"],
           ld.rows.map((r, idx) => [
             idx + 1,
+            String(r.nis || ""),
             String(r.nisn || ""),
             r.nama,
             ...ld.mapels.map((m) => r.scores[m.id] || ""),
             r.rataRata,
           ]),
-          [1]
+          [1, 2]
         );
       });
     }
