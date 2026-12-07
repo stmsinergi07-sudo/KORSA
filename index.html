@@ -21,6 +21,8 @@
 
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS (Excel .xls / .xlsx Export & Import) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -761,6 +763,7 @@
       gradeModeAsas: "Benar",
       gradeStudents: [],
       gradeLockInfo: null, // { isLocked, lockedByGuru, lockedByKode, lockedAt }
+      gradeAuditInfo: null, // { nama, kode, role, waktu }
       gradeLoaded: false,
       gradeLoading: false,
       gradeSaving: false,
@@ -916,6 +919,23 @@
       };
     }
 
+    function getStudentScoreKey(student, idx = 0, usedKeys = null) {
+      const cleanId = (v) => {
+        const s = String(v || "").trim();
+        return s && s !== "-" ? s : "";
+      };
+      const nis = cleanId(student?.nis);
+      const nisn = cleanId(student?.nisn);
+      let key = nis || nisn || `nama_${slugifyId(student?.nama || `siswa_${idx}`)}`;
+      if (usedKeys) {
+        if (usedKeys.has(key)) {
+          key = `${key}__${idx}`;
+        }
+        usedKeys.add(key);
+      }
+      return key;
+    }
+
     function getStudentScoreEntry(scoresMap, student, fallbackStudent = null) {
       if (!scoresMap) return null;
       const candidateKeys = [
@@ -923,9 +943,11 @@
         student?.nisn,
         fallbackStudent?.nis,
         fallbackStudent?.nisn,
+        student?.nama ? `nama_${slugifyId(student.nama)}` : "",
+        fallbackStudent?.nama ? `nama_${slugifyId(fallbackStudent.nama)}` : "",
       ]
         .map((k) => String(k || "").trim())
-        .filter(Boolean);
+        .filter((k) => k && k !== "-");
       for (const key of candidateKeys) {
         if (scoresMap[key]) return scoresMap[key];
       }
@@ -1458,6 +1480,759 @@
       };
     }
 
+    function excelColLetter(n) {
+      let s = "";
+      let num = n;
+      while (num > 0) {
+        const mod = (num - 1) % 26;
+        s = String.fromCharCode(65 + mod) + s;
+        num = Math.floor((num - 1) / 26);
+      }
+      return s;
+    }
+
+    function getGradeModeDisplayLabel(modeAsas, isProduktif = false) {
+      if (isProduktif) return "Produktif (Nilai ASAS Langsung)";
+      if (modeAsas === "FastTrack") return "Fast Track (Jumlah Benar)";
+      if (modeAsas === "Salah") return "Tulis Nomor Salah";
+      return "Tulis Nomor Benar";
+    }
+
+    function downloadGradeWorkspaceXls(kelasObj, mapelObj, modeAsas, students) {
+      if (!kelasObj || !mapelObj) return;
+      const isProduktif = mapelObj.tipe === "Produktif";
+      const maxPG = Math.max(0, Number(mapelObj.jumlahPg ?? 30));
+      const bobotPG = Math.max(0, Number(mapelObj.bobotPg ?? 2));
+      const jmlEssai = isProduktif ? 0 : Math.max(0, Number(mapelObj.jumlahEssai ?? 5));
+      const skorMaxEs = isProduktif ? 0 : Math.max(0, Number(mapelObj.skorMaxEssai ?? 8));
+      const kkm = Number(state.settings.kkm || 75);
+      const modeLabel = getGradeModeDisplayLabel(modeAsas, isProduktif);
+
+      const pgHeader =
+        modeAsas === "FastTrack"
+          ? `INPUT PG (Fast Track: 0..${maxPG})`
+          : modeAsas === "Salah"
+          ? "INPUT PG (Nomor Salah)"
+          : "INPUT PG (Nomor Benar)";
+
+      const totalCols = isProduktif ? 12 : 14 + jmlEssai;
+      const essaiHeaders = isProduktif
+        ? ""
+        : Array.from({ length: jmlEssai }, (_, i) => `<th class="th-es">N${i + 1}</th>`).join("");
+
+      const numTd = (val, cls = "num") => {
+        const str = String(val ?? "").trim();
+        if (str !== "" && !isNaN(Number(str))) {
+          return `<td class="${cls}" x:num="${Number(str)}">${esc(str)}</td>`;
+        }
+        return `<td class="${cls}"></td>`;
+      };
+
+      const rowsHtml = (students || [])
+        .map((s, idx) => {
+          const r = idx + 4; // Row 1: Title, Row 2: Info/Mode, Row 3: Header, Row 4+: Data
+          if (isProduktif) {
+            const akhirFmla = `=ROUND((SUM(E${r}:I${r})+N(J${r}))/6,0)`;
+            const ketFmla = `=IF(L${r}>=${kkm},"TUNTAS","TIDAK TUNTAS")`;
+            return `
+              <tr>
+                <td class="num" x:num="${idx + 1}">${idx + 1}</td>
+                <td class="txt">${esc(s.nisn || "")}</td>
+                <td class="txt">${esc(s.nis || "")}</td>
+                <td class="name">${esc(s.nama || "")}</td>
+                ${numTd(s.tugas1)}
+                ${numTd(s.tugas2)}
+                ${numTd(s.asts)}
+                ${numTd(s.tugas4)}
+                ${numTd(s.tugas5)}
+                ${numTd(s.murniAsas, "num asas")}
+                <td class="ket" x:fmla="${esc(ketFmla)}">${esc(s.ketuntasan || "TIDAK TUNTAS")}</td>
+                <td class="auto-akhir" x:num="${Number(s.nilaiAkhir || 0)}" x:fmla="${esc(akhirFmla)}">${esc(s.nilaiAkhir || "0")}</td>
+              </tr>
+            `;
+          }
+
+          const esVals = Array.isArray(s.essaiArr) ? s.essaiArr : [];
+          const essaiCells = Array.from({ length: jmlEssai }, (_, q) => numTd(esVals[q] ?? "0", "num es")).join("");
+
+          const esSumExpr =
+            jmlEssai > 0
+              ? `SUM(K${r}:${excelColLetter(10 + jmlEssai)}${r})`
+              : "0";
+          const perbCol = excelColLetter(11 + jmlEssai);
+          const murniCol = excelColLetter(12 + jmlEssai);
+          const akhirCol = excelColLetter(14 + jmlEssai);
+
+          let pgExpr = "0";
+          if (modeAsas === "FastTrack") {
+            pgExpr = `IF(LOWER(TRIM(J${r}))="benar semua",${maxPG * bobotPG},IF(LOWER(TRIM(J${r}))="salah semua",0,MIN(${maxPG},N(J${r}))*${bobotPG}))`;
+          } else if (modeAsas === "Salah") {
+            pgExpr = `IF(LOWER(TRIM(J${r}))="benar semua",${maxPG * bobotPG},IF(LOWER(TRIM(J${r}))="salah semua",0,IF(TRIM(J${r})="",0,MAX(0,${maxPG}-MIN(${maxPG},LEN(TRIM(J${r}))-LEN(SUBSTITUTE(TRIM(J${r}),",",""))+1))*${bobotPG})))`;
+          } else {
+            pgExpr = `IF(LOWER(TRIM(J${r}))="benar semua",${maxPG * bobotPG},IF(LOWER(TRIM(J${r}))="salah semua",0,IF(TRIM(J${r})="",0,MIN(${maxPG},LEN(TRIM(J${r}))-LEN(SUBSTITUTE(TRIM(J${r}),",",""))+1)*${bobotPG})))`;
+          }
+
+          const murniFmla = `=ROUND(MIN(100,MAX(0,${pgExpr}+${esSumExpr})),0)`;
+          const akhirFmla = `=ROUND((SUM(E${r}:I${r})+IF(ISNUMBER(${perbCol}${r}),${perbCol}${r},${murniCol}${r}))/6,0)`;
+          const ketFmla = `=IF(${akhirCol}${r}>=${kkm},"TUNTAS","TIDAK TUNTAS")`;
+
+          return `
+            <tr>
+              <td class="num" x:num="${idx + 1}">${idx + 1}</td>
+              <td class="txt">${esc(s.nisn || "")}</td>
+              <td class="txt">${esc(s.nis || "")}</td>
+              <td class="name">${esc(s.nama || "")}</td>
+              ${numTd(s.tugas1)}
+              ${numTd(s.tugas2)}
+              ${numTd(s.asts)}
+              ${numTd(s.tugas4, "num t45")}
+              ${numTd(s.tugas5, "num t45")}
+              <td class="txt pg">${esc(s.pgAsas || "")}</td>
+              ${essaiCells}
+              ${numTd(s.perbaikan, "num perb")}
+              <td class="auto-murni" x:num="${Number(s.murniAsas || 0)}" x:fmla="${esc(murniFmla)}">${esc(s.murniAsas || "0")}</td>
+              <td class="ket" x:fmla="${esc(ketFmla)}">${esc(s.ketuntasan || "TIDAK TUNTAS")}</td>
+              <td class="auto-akhir" x:num="${Number(s.nilaiAkhir || 0)}" x:fmla="${esc(akhirFmla)}">${esc(s.nilaiAkhir || "0")}</td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      const metaNote = isProduktif
+        ? `MODE: Produktif | KKM: ${kkm} | CATATAN: Isi kolom nilai (T1-T5, Nilai ASAS). Kolom KETUNTASAN & NILAI AKHIR terhitung otomatis.`
+        : `MODE: ${modeLabel} | PG: ${maxPG} soal (x${bobotPG}) | ESSAI: ${jmlEssai} soal (Maks ${skorMaxEs}) | KKM: ${kkm} | CATATAN: Format kolom INPUT PG adalah Teks (untuk nomor pisahkan dengan koma cth: 1,2,3 atau ketik benar semua / salah semua). MURNI ASAS & NILAI AKHIR dihitung otomatis.`;
+
+      const htmlDoc = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+          <meta charset="UTF-8" />
+          <style>
+            table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 10pt; }
+            th, td { border: 1px solid #1E293B; padding: 4px 6px; }
+            .title { background-color: #0A367F; color: #FFFFFF; font-weight: bold; font-size: 11pt; text-align: left; }
+            .meta { background-color: #EFF6FF; color: #1E3A8A; font-size: 9pt; font-weight: bold; text-align: left; }
+            .th-id { background-color: #CBD5E1; color: #0F172A; font-weight: bold; text-align: center; }
+            .th-t1 { background-color: #E2E8F0; color: #0F172A; font-weight: bold; text-align: center; }
+            .th-t45 { background-color: #FEF3C7; color: #78350F; font-weight: bold; text-align: center; }
+            .th-pg { background-color: #DBEAFE; color: #1E3A8A; font-weight: bold; text-align: center; }
+            .th-es { background-color: #E0F2FE; color: #0C4A6E; font-weight: bold; text-align: center; }
+            .th-perb { background-color: #FFE4E6; color: #881337; font-weight: bold; text-align: center; }
+            .th-auto { background-color: #DCFCE7; color: #14532D; font-weight: bold; text-align: center; }
+            .txt { mso-number-format:"\\@"; text-align: center; }
+            .num { text-align: center; }
+            .name { text-align: left; white-space: nowrap; }
+            .t45 { background-color: #FFFBEB; }
+            .pg { background-color: #F0F9FF; font-weight: bold; }
+            .es { background-color: #F8FAFC; }
+            .perb { background-color: #FFF1F2; }
+            .asas { background-color: #F5F3FF; font-weight: bold; }
+            .auto-murni { background-color: #DBEAFE; font-weight: bold; text-align: center; color: #1E3A8A; }
+            .ket { text-align: center; font-weight: bold; }
+            .auto-akhir { background-color: #DCFCE7; font-weight: bold; text-align: center; color: #14532D; }
+          </style>
+        </head>
+        <body>
+          <table>
+            <thead>
+              <tr>
+                <th colspan="${totalCols}" class="title">KORSA — TEMPLATE INPUT NILAI | ${esc(kelasObj.nama)} | ${esc(mapelObj.nama)}</th>
+              </tr>
+              <tr>
+                <th colspan="${totalCols}" class="meta">${esc(metaNote)}</th>
+              </tr>
+              <tr>
+                <th class="th-id">NO</th>
+                <th class="th-id">NISN</th>
+                <th class="th-id">NIS</th>
+                <th class="th-id">NAMA SISWA</th>
+                <th class="th-t1">T1</th>
+                <th class="th-t1">T2</th>
+                <th class="th-t1">ASTS</th>
+                <th class="th-t45">TUGAS 4</th>
+                <th class="th-t45">TUGAS 5</th>
+                ${isProduktif
+                  ? `<th class="th-pg">NILAI ASAS</th>`
+                  : `<th class="th-pg">${esc(pgHeader)}</th>${essaiHeaders}<th class="th-perb">PERBAIKAN</th><th class="th-pg">MURNI ASAS (AUTO)</th>`
+                }
+                <th class="th-id">KETUNTASAN (AUTO)</th>
+                <th class="th-auto">NILAI AKHIR (AUTO)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+        </body>
+        </html>
+      `;
+
+      const modeTag = isProduktif ? "Produktif" : modeAsas;
+      const blob = new Blob(["\uFEFF" + htmlDoc], { type: "application/vnd.ms-excel;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Nilai_${slugifyId(kelasObj.nama)}_${slugifyId(mapelObj.nama)}_${modeTag}.xls`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function parseGradeWorkspaceMatrix(matrix, mapelObj, students, activeMode) {
+      if (!Array.isArray(matrix) || matrix.length < 2) {
+        return { error: "Data terlalu sedikit. Sertakan baris header (Nama/NIS & kolom nilai) beserta baris siswa." };
+      }
+
+      const isProduktif = mapelObj?.tipe === "Produktif";
+      const jmlEssai = isProduktif ? 0 : Math.max(0, Number(mapelObj?.jumlahEssai ?? 5));
+
+      let detectedMode = activeMode || "Benar";
+      let modeDetectedFromFile = false;
+
+      // Cari baris header utama & deteksi metadata mode pada baris atas
+      let headerRowIdx = -1;
+      for (let r = 0; r < Math.min(8, matrix.length); r++) {
+        const joined = matrix[r].map((c) => String(c || "")).join(" ").toLowerCase();
+        if (joined.includes("mode:")) {
+          if (joined.includes("fast track") || joined.includes("fasttrack")) {
+            detectedMode = "FastTrack";
+            modeDetectedFromFile = true;
+          } else if (joined.includes("nomor salah")) {
+            detectedMode = "Salah";
+            modeDetectedFromFile = true;
+          } else if (joined.includes("nomor benar")) {
+            detectedMode = "Benar";
+            modeDetectedFromFile = true;
+          }
+        }
+        const cellsNorm = matrix[r].map((c) => normalizeName(c));
+        const hasNamaOrNis = cellsNorm.some((c) => c.includes("nama") || c === "nis" || c === "nisn");
+        const hasScoreCol = cellsNorm.some(
+          (c) =>
+            c.includes("tugas4") ||
+            c === "t4" ||
+            c.includes("tugas5") ||
+            c === "t5" ||
+            c.includes("inputpg") ||
+            c.includes("nilaiasas") ||
+            c.includes("murniasas") ||
+            c === "n1"
+        );
+        if (hasNamaOrNis && (hasScoreCol || r <= 3)) {
+          headerRowIdx = r;
+          break;
+        }
+      }
+
+      if (headerRowIdx < 0) {
+        return { error: "Baris header tabel (NAMA SISWA / NIS / TUGAS 4 / INPUT PG) tidak ditemukan." };
+      }
+
+      const headers = matrix[headerRowIdx];
+      let nisnCol = -1;
+      let nisCol = -1;
+      let namaCol = -1;
+      let t1Col = -1;
+      let t2Col = -1;
+      let astsCol = -1;
+      let t4Col = -1;
+      let t5Col = -1;
+      let pgCol = -1;
+      let perbCol = -1;
+      let murniCol = -1;
+      const essaiCols = new Map(); // slotIdx -> colIdx
+
+      headers.forEach((rawH, cIdx) => {
+        const hRaw = String(rawH || "").trim();
+        const h = normalizeName(hRaw);
+        if (!h) return;
+        if (h === "nisn") nisnCol = cIdx;
+        else if (h === "nis") nisCol = cIdx;
+        else if (h.includes("namasiswa") || (h === "nama" && namaCol < 0)) namaCol = cIdx;
+        else if (h === "t1" || h === "tugas1" || h === "1") t1Col = cIdx;
+        else if (h === "t2" || h === "tugas2" || h === "2") t2Col = cIdx;
+        else if (h === "asts") astsCol = cIdx;
+        else if (h === "t4" || h === "tugas4" || h === "4") t4Col = cIdx;
+        else if (h === "t5" || h === "tugas5" || h === "5") t5Col = cIdx;
+        else if (h.includes("inputpg") || h === "pg" || h === "pgasas") {
+          pgCol = cIdx;
+          const low = hRaw.toLowerCase();
+          if (low.includes("fast track") || low.includes("fasttrack")) {
+            detectedMode = "FastTrack";
+            modeDetectedFromFile = true;
+          } else if (low.includes("salah")) {
+            detectedMode = "Salah";
+            modeDetectedFromFile = true;
+          } else if (low.includes("benar")) {
+            detectedMode = "Benar";
+            modeDetectedFromFile = true;
+          }
+        } else if (h.includes("perbaikan") || h.includes("remedi")) perbCol = cIdx;
+        else if (h.includes("nilaiasas") || h.includes("murniasas")) murniCol = cIdx;
+        else {
+          const esMatch = h.match(/^(?:n|essai|esai|soal)(\d+)$/);
+          if (esMatch) {
+            const slot = parseInt(esMatch[1], 10) - 1;
+            if (slot >= 0 && slot < Math.max(10, jmlEssai)) {
+              essaiCols.set(slot, cIdx);
+            }
+          }
+        }
+      });
+
+      if (nisCol < 0 && nisnCol < 0 && namaCol < 0) {
+        return { error: "Kolom identitas siswa (NIS, NISN, atau NAMA SISWA) tidak ditemukan." };
+      }
+
+      const studentByNis = new Map();
+      const studentByNisn = new Map();
+      const studentByName = new Map();
+      (students || []).forEach((s, idx) => {
+        if (s.nis) studentByNis.set(String(s.nis).trim(), idx);
+        if (s.nisn) studentByNisn.set(String(s.nisn).trim(), idx);
+        if (s.nama) studentByName.set(normalizeName(s.nama), idx);
+      });
+
+      const updates = [];
+      const unmatchedStudents = [];
+
+      const cleanNumStr = (v) => {
+        const s = String(v ?? "").trim();
+        if (s === "") return "";
+        return s.replace(",", ".");
+      };
+
+      const cleanPgStr = (v) => {
+        const s = String(v ?? "").trim();
+        if (!s) return "";
+        const low = s.toLowerCase();
+        if (low === "benar semua" || low === "salah semua") return low;
+        return s.replace(/\s*,\s*/g, ",");
+      };
+
+      for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+        const row = matrix[r];
+        const rawNisn = nisnCol >= 0 ? String(row[nisnCol] || "").trim() : "";
+        const rawNis = nisCol >= 0 ? String(row[nisCol] || "").trim() : "";
+        const rawNama = namaCol >= 0 ? String(row[namaCol] || "").trim() : "";
+        if (!rawNisn && !rawNis && !rawNama) continue;
+
+        let targetIdx = -1;
+        if (rawNis && studentByNis.has(rawNis)) targetIdx = studentByNis.get(rawNis);
+        else if (rawNisn && studentByNisn.has(rawNisn)) targetIdx = studentByNisn.get(rawNisn);
+        else if (rawNama && studentByName.has(normalizeName(rawNama))) targetIdx = studentByName.get(normalizeName(rawNama));
+
+        if (targetIdx < 0) {
+          unmatchedStudents.push(`${rawNama || "(Tanpa Nama)"} (NIS: ${rawNis || "-"}, NISN: ${rawNisn || "-"})`);
+          continue;
+        }
+
+        const essaiPatches = {};
+        essaiCols.forEach((cIdx, slot) => {
+          essaiPatches[slot] = cleanNumStr(row[cIdx]);
+        });
+
+        updates.push({
+          rowIdx: targetIdx,
+          studentName: students[targetIdx].nama,
+          hasT1: t1Col >= 0,
+          hasT2: t2Col >= 0,
+          hasAsts: astsCol >= 0,
+          hasT4: t4Col >= 0,
+          hasT5: t5Col >= 0,
+          hasPg: pgCol >= 0,
+          hasPerb: perbCol >= 0,
+          hasMurni: murniCol >= 0,
+          tugas1: t1Col >= 0 ? cleanNumStr(row[t1Col]) : "",
+          tugas2: t2Col >= 0 ? cleanNumStr(row[t2Col]) : "",
+          asts: astsCol >= 0 ? cleanNumStr(row[astsCol]) : "",
+          tugas4: t4Col >= 0 ? cleanNumStr(row[t4Col]) : "",
+          tugas5: t5Col >= 0 ? cleanNumStr(row[t5Col]) : "",
+          pgAsas: pgCol >= 0 ? cleanPgStr(row[pgCol]) : "",
+          perbaikan: perbCol >= 0 ? cleanNumStr(row[perbCol]) : "",
+          murniAsas: murniCol >= 0 ? cleanNumStr(row[murniCol]) : "",
+          essaiPatches,
+        });
+      }
+
+      return {
+        error: null,
+        detectedMode,
+        modeDetectedFromFile,
+        updates,
+        unmatchedStudents,
+        hasEssaiCols: essaiCols.size > 0,
+        hasPgCol: pgCol >= 0,
+      };
+    }
+
+    function openImportGradeModal(kelasObj, mapelObj, tugasEditable, asasEditable) {
+      if (!kelasObj || !mapelObj) return;
+      const isProduktif = mapelObj.tipe === "Produktif";
+      const jmlEssai = isProduktif ? 0 : Math.max(0, Number(mapelObj.jumlahEssai ?? 5));
+      let parsedResult = null;
+      let chosenMode = state.gradeModeAsas || "Benar";
+
+      openModal(`
+        <div class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-fade-up max-h-[92vh] flex flex-col">
+          <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div class="min-w-0">
+              <h3 class="text-base font-extrabold text-slate-900 truncate">Import Nilai Excel (.xls / .xlsx) — ${esc(kelasObj.nama)}</h3>
+              <p class="text-xs text-slate-500 truncate">${esc(mapelObj.nama)} • Otomatis menghitung Murni ASAS, Ketuntasan &amp; Nilai Akhir.</p>
+            </div>
+            <button id="impgr-close" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 shrink-0">✕</button>
+          </div>
+
+          <div class="p-5 sm:p-6 space-y-4 overflow-y-auto custom-scroll flex-1">
+            <div class="p-4 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-extrabold text-blue-950">Upload File Excel (.xls / .xlsx / .csv)</div>
+                <div class="text-[11px] text-blue-800 mt-0.5">Mendukung template <strong>Fast Track</strong>, <strong>Tulis Nomor Benar</strong>, <strong>Tulis Nomor Salah</strong>, maupun <strong>Produktif</strong>.</div>
+              </div>
+              <label class="px-4 py-2.5 rounded-xl bg-[#0A367F] hover:bg-[#082A66] text-white text-xs font-bold cursor-pointer shadow-sm shrink-0 text-center">
+                <span>📂 Pilih File XLS / XLSX</span>
+                <input type="file" id="impgr-file" accept=".xls,.xlsx,.csv,.txt,.html" class="hidden" />
+              </label>
+            </div>
+
+            ${!isProduktif ? `
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <div>
+                  <div class="text-[11px] font-extrabold text-slate-700">Mode Analisis PG yang Diterapkan:</div>
+                  <div class="text-[10px] text-slate-500">Terdeteksi otomatis dari file, atau sesuaikan manual jika perlu.</div>
+                </div>
+                <select id="impgr-mode" class="px-3 py-2 rounded-xl border border-blue-300 bg-white text-xs font-extrabold text-blue-900 outline-none">
+                  <option value="Benar" ${chosenMode === "Benar" ? "selected" : ""}>Tulis Nomor Benar</option>
+                  <option value="Salah" ${chosenMode === "Salah" ? "selected" : ""}>Tulis Nomor Salah</option>
+                  <option value="FastTrack" ${chosenMode === "FastTrack" ? "selected" : ""}>Fast Track (Jumlah Benar)</option>
+                </select>
+              </div>
+            ` : ""}
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Atau Copy-Paste Langsung dari Excel (Ctrl+C tabel beserta header, lalu Ctrl+V di sini):</label>
+              <textarea id="impgr-text" rows="4" placeholder="Tempel tabel Excel di sini (NO, NISN, NIS, NAMA SISWA, T1..T5, INPUT PG, N1..N5, dst)..." class="w-full p-3 rounded-xl border border-slate-300 font-mono text-[11px] bg-slate-50 focus:bg-white outline-none"></textarea>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="impgr-overwrite-blank" class="rounded text-blue-600" />
+                <span>Timpa nilai lama dengan kosong jika sel di file kosong</span>
+              </label>
+              ${!tugasEditable ? `
+                <span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-900">
+                  🔒 T1, T2, ASTS terkunci jadwal &amp; tidak akan ditimpa
+                </span>
+              ` : ""}
+            </div>
+
+            <div id="impgr-preview" class="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70 text-xs text-slate-500 max-h-60 overflow-auto custom-scroll">
+              Hasil pembacaan file &amp; pratinjau otomatisasi Nilai Akhir akan muncul di sini...
+            </div>
+          </div>
+
+          <div class="px-6 py-4 border-t border-slate-100 flex flex-wrap justify-end gap-2">
+            <button id="impgr-cancel" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700">Batal</button>
+            <button id="impgr-apply" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50" disabled>
+              Terapkan ke Tabel
+            </button>
+            <button id="impgr-apply-save" class="px-4 py-2 rounded-xl text-xs font-bold bg-[#0A367F] hover:bg-[#082A66] text-white disabled:opacity-50" disabled>
+              💾 Terapkan &amp; Simpan ke Database
+            </button>
+          </div>
+        </div>
+      `);
+
+      const renderPreview = () => {
+        const prevEl = document.getElementById("impgr-preview");
+        const applyBtn = document.getElementById("impgr-apply");
+        const saveBtn = document.getElementById("impgr-apply-save");
+        if (!parsedResult) {
+          applyBtn.disabled = true;
+          saveBtn.disabled = true;
+          prevEl.innerHTML = "Hasil pembacaan file &amp; pratinjau otomatisasi Nilai Akhir akan muncul di sini...";
+          return;
+        }
+        if (parsedResult.error) {
+          applyBtn.disabled = true;
+          saveBtn.disabled = true;
+          prevEl.innerHTML = `<div class="text-rose-700 font-bold">${esc(parsedResult.error)}</div>`;
+          return;
+        }
+        const ok = parsedResult.updates.length > 0;
+        applyBtn.disabled = !ok;
+        saveBtn.disabled = !ok;
+
+        const overwriteBlank = document.getElementById("impgr-overwrite-blank")?.checked;
+        const prevMode = state.gradeModeAsas;
+        state.gradeModeAsas = chosenMode;
+        const previewRows = parsedResult.updates.slice(0, 8).map((u) => {
+          const base = { ...state.gradeStudents[u.rowIdx] };
+          base.essaiArr = Array.isArray(base.essaiArr) ? [...base.essaiArr] : Array.from({ length: jmlEssai }, () => "0");
+          if (tugasEditable) {
+            if (u.hasT1 && (u.tugas1 !== "" || overwriteBlank)) base.tugas1 = u.tugas1;
+            if (u.hasT2 && (u.tugas2 !== "" || overwriteBlank)) base.tugas2 = u.tugas2;
+            if (u.hasAsts && (u.asts !== "" || overwriteBlank)) base.asts = u.asts;
+          }
+          if (asasEditable) {
+            if (u.hasT4 && (u.tugas4 !== "" || overwriteBlank)) base.tugas4 = u.tugas4;
+            if (u.hasT5 && (u.tugas5 !== "" || overwriteBlank)) base.tugas5 = u.tugas5;
+            if (isProduktif) {
+              if (u.hasMurni && (u.murniAsas !== "" || overwriteBlank)) base.murniAsas = u.murniAsas;
+            } else {
+              if (u.hasPg && (u.pgAsas !== "" || overwriteBlank)) base.pgAsas = u.pgAsas;
+              if (u.hasPerb && (u.perbaikan !== "" || overwriteBlank)) base.perbaikan = u.perbaikan;
+              Object.entries(u.essaiPatches || {}).forEach(([slot, val]) => {
+                if (Number(slot) < jmlEssai && (val !== "" || overwriteBlank)) {
+                  base.essaiArr[Number(slot)] = val === "" ? "0" : val;
+                }
+              });
+            }
+          }
+          computeRowGrades(base, mapelObj);
+          return base;
+        });
+        state.gradeModeAsas = prevMode;
+
+        prevEl.innerHTML = `
+          <div class="space-y-2.5">
+            <div class="font-extrabold text-emerald-800">
+              ✅ Terbaca ${parsedResult.updates.length} siswa cocok • Mode: ${esc(getGradeModeDisplayLabel(chosenMode, isProduktif))}.
+            </div>
+            ${parsedResult.unmatchedStudents.length > 0 ? `
+              <div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                <strong>⚠️ ${parsedResult.unmatchedStudents.length} baris di file tidak cocok dengan siswa kelas ini:</strong> ${esc(parsedResult.unmatchedStudents.slice(0, 5).join("; "))}${parsedResult.unmatchedStudents.length > 5 ? "..." : ""}
+              </div>
+            ` : ""}
+            <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+              <table class="w-full text-[11px] text-left border-collapse">
+                <thead class="bg-slate-100 text-slate-700 font-bold">
+                  <tr>
+                    <th class="px-2 py-1.5 border-b">Nama Siswa</th>
+                    <th class="px-2 py-1.5 border-b text-center">T4</th>
+                    <th class="px-2 py-1.5 border-b text-center">T5</th>
+                    <th class="px-2 py-1.5 border-b text-center">${isProduktif ? "Nilai ASAS" : "Input PG"}</th>
+                    <th class="px-2 py-1.5 border-b text-center">Murni ASAS</th>
+                    <th class="px-2 py-1.5 border-b text-center">Nilai Akhir</th>
+                    <th class="px-2 py-1.5 border-b text-center">Ketuntasan</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${previewRows.map((pr) => `
+                    <tr>
+                      <td class="px-2 py-1 font-bold text-slate-800 truncate max-w-[160px]">${esc(pr.nama)}</td>
+                      <td class="px-2 py-1 text-center">${esc(pr.tugas4 || "-")}</td>
+                      <td class="px-2 py-1 text-center">${esc(pr.tugas5 || "-")}</td>
+                      <td class="px-2 py-1 text-center font-mono">${esc(isProduktif ? (pr.murniAsas || "-") : (pr.pgAsas || "-"))}</td>
+                      <td class="px-2 py-1 text-center font-bold text-blue-800">${esc(pr.murniAsas || "0")}</td>
+                      <td class="px-2 py-1 text-center font-extrabold text-emerald-700">${esc(pr.nilaiAkhir || "0")}</td>
+                      <td class="px-2 py-1 text-center font-bold">${esc(pr.ketuntasan)}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+            ${parsedResult.updates.length > 8 ? `<div class="text-[10px] text-slate-400">Menampilkan 8 dari ${parsedResult.updates.length} siswa...</div>` : ""}
+          </div>
+        `;
+      };
+
+      const processMatrix = (matrix) => {
+        parsedResult = parseGradeWorkspaceMatrix(matrix, mapelObj, state.gradeStudents, chosenMode);
+        if (!parsedResult.error && parsedResult.modeDetectedFromFile && !isProduktif) {
+          chosenMode = parsedResult.detectedMode;
+          const modeSel = document.getElementById("impgr-mode");
+          if (modeSel) modeSel.value = chosenMode;
+        }
+        renderPreview();
+      };
+
+      const handleRawText = (raw) => {
+        if (!String(raw || "").trim()) {
+          parsedResult = null;
+          renderPreview();
+          return;
+        }
+        const matrix = /<table[\s>]/i.test(raw) ? parseHtmlTableToMatrix(raw) : parseDelimitedLines(raw);
+        processMatrix(matrix);
+      };
+
+      document.getElementById("impgr-close").onclick = closeModal;
+      document.getElementById("impgr-cancel").onclick = closeModal;
+      document.getElementById("impgr-overwrite-blank").addEventListener("change", renderPreview);
+      document.getElementById("impgr-mode")?.addEventListener("change", (e) => {
+        chosenMode = e.target.value;
+        renderPreview();
+      });
+      document.getElementById("impgr-text").addEventListener("input", (e) => handleRawText(e.target.value));
+
+      document.getElementById("impgr-file").addEventListener("change", (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const textEl = document.getElementById("impgr-text");
+        if (typeof XLSX !== "undefined") {
+          const r = new FileReader();
+          r.onload = (ev) => {
+            try {
+              const data = new Uint8Array(ev.target.result);
+              const wb = XLSX.read(data, { type: "array" });
+              const firstSheet = wb.SheetNames[0];
+              if (!firstSheet) throw new Error("Sheet Excel kosong.");
+              const ws = wb.Sheets[firstSheet];
+              const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "" });
+              if (textEl) textEl.value = `[File Excel terunggah: ${f.name}]`;
+              processMatrix(matrix);
+            } catch (err) {
+              // Fallback pembacaan teks/HTML bila format teks khusus
+              const r2 = new FileReader();
+              r2.onload = (ev2) => {
+                const txt = String(ev2.target?.result || "");
+                if (textEl) textEl.value = /<table[\s>]/i.test(txt) ? `[File Excel terunggah: ${f.name}]` : txt;
+                handleRawText(txt);
+              };
+              r2.readAsText(f);
+            }
+          };
+          r.readAsArrayBuffer(f);
+        } else {
+          const r = new FileReader();
+          r.onload = (ev) => {
+            const txt = String(ev.target?.result || "");
+            if (textEl) textEl.value = /<table[\s>]/i.test(txt) ? `[File Excel terunggah: ${f.name}]` : txt;
+            handleRawText(txt);
+          };
+          r.readAsText(f);
+        }
+      });
+
+      const applyImportedGrades = async (autoSaveToDb) => {
+        if (!parsedResult || parsedResult.error || parsedResult.updates.length === 0) return;
+        const overwriteBlank = document.getElementById("impgr-overwrite-blank").checked;
+        if (!isProduktif) {
+          state.gradeModeAsas = chosenMode;
+        }
+
+        parsedResult.updates.forEach((u) => {
+          const row = state.gradeStudents[u.rowIdx];
+          if (!row) return;
+          if (!Array.isArray(row.essaiArr)) {
+            row.essaiArr = Array.from({ length: jmlEssai }, () => "0");
+          }
+          if (tugasEditable) {
+            if (u.hasT1 && (u.tugas1 !== "" || overwriteBlank)) row.tugas1 = u.tugas1;
+            if (u.hasT2 && (u.tugas2 !== "" || overwriteBlank)) row.tugas2 = u.tugas2;
+            if (u.hasAsts && (u.asts !== "" || overwriteBlank)) row.asts = u.asts;
+          }
+          if (asasEditable) {
+            if (u.hasT4 && (u.tugas4 !== "" || overwriteBlank)) row.tugas4 = u.tugas4;
+            if (u.hasT5 && (u.tugas5 !== "" || overwriteBlank)) row.tugas5 = u.tugas5;
+            if (isProduktif) {
+              if (u.hasMurni && (u.murniAsas !== "" || overwriteBlank)) {
+                row.murniAsas = u.murniAsas;
+                row.asasTouched = u.murniAsas !== "";
+              }
+            } else {
+              if (u.hasPg && (u.pgAsas !== "" || overwriteBlank)) row.pgAsas = u.pgAsas;
+              if (u.hasPerb && (u.perbaikan !== "" || overwriteBlank)) row.perbaikan = u.perbaikan;
+              Object.entries(u.essaiPatches || {}).forEach(([slot, val]) => {
+                const sIdx = Number(slot);
+                if (sIdx < jmlEssai && (val !== "" || overwriteBlank)) {
+                  row.essaiArr[sIdx] = val === "" ? "0" : val;
+                }
+              });
+            }
+          }
+          computeRowGrades(row, mapelObj);
+        });
+
+        closeModal();
+        renderApp();
+
+        if (autoSaveToDb) {
+          document.getElementById("btn-save-grades")?.click();
+        } else {
+          showToast(
+            `${parsedResult.updates.length} data siswa diterapkan & Nilai Akhir dihitung otomatis. Klik "Simpan Seluruh Nilai" untuk menyimpan ke database!`,
+            "success"
+          );
+        }
+      };
+
+      document.getElementById("impgr-apply").onclick = () => applyImportedGrades(false);
+      document.getElementById("impgr-apply-save").onclick = () => applyImportedGrades(true);
+    }
+
+    function openNilaiAuditModal(kelasId, mapelId) {
+      const kelasObj = state.kelasList.find((k) => k.id === kelasId);
+      const mapelObj = state.mapelList.find((m) => m.id === mapelId);
+      if (!kelasObj || !mapelObj) return;
+      const docItem = state.allNilaiDocs.find((d) => d.kelasId === kelasId && d.mapelId === mapelId) || null;
+      const ev = evaluateGradeCompletion(docItem, kelasObj.siswa?.length || 0, mapelObj, kelasObj.siswa || null);
+      const audit = formatNilaiAuditInfo(docItem);
+
+      openModal(`
+        <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-fade-up">
+          <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900">Deteksi Pengisi Terakhir Nilai</h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">${esc(kelasObj.nama)} • ${esc(mapelObj.nama)}</p>
+            </div>
+            <button id="audit-modal-close" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">✕</button>
+          </div>
+          <div class="p-6 space-y-3 text-xs">
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+              <div class="flex justify-between gap-2">
+                <span class="text-slate-500 font-semibold">Status Pengisian:</span>
+                <span class="font-extrabold text-slate-900">${esc(ev.label)}</span>
+              </div>
+              <div class="text-[11px] text-slate-600">${esc(ev.detail)}</div>
+            </div>
+
+            ${audit ? `
+              <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-200 space-y-1.5 text-blue-950">
+                <div class="font-extrabold text-xs flex items-center gap-1.5">
+                  <span>👤</span><span>Terakhir Disimpan Oleh:</span>
+                </div>
+                <div class="text-sm font-black text-[#0A367F]">${esc(audit.nama)}</div>
+                <div class="text-[11px] text-blue-800">
+                  ${audit.kode ? `Kode/Akun: <span class="font-mono font-bold">${esc(audit.kode)}</span>` : ""}
+                  ${audit.role ? `${audit.kode ? " • " : ""}Peran: <strong>${esc(audit.role)}</strong>` : ""}
+                </div>
+                ${audit.waktu ? `<div class="text-[11px] text-blue-700">Waktu Simpan: <strong>${esc(audit.waktu)}</strong></div>` : ""}
+              </div>
+            ` : `
+              <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                Belum ada riwayat pengisian nilai pada kelas &amp; mapel ini.
+              </div>
+            `}
+
+            ${docItem?.isLocked ? `
+              <div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[11px]">
+                🔒 <strong>Terkunci oleh:</strong> ${esc(docItem.lockedByGuru || audit?.nama || "-")} ${docItem.lockedAt ? `(${esc(docItem.lockedAt)})` : ""}
+              </div>
+            ` : ""}
+          </div>
+          <div class="px-6 py-4 border-t border-slate-100 flex justify-end gap-2">
+            <button id="audit-modal-ok" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700">Tutup</button>
+            <button id="audit-modal-open-input" class="px-4 py-2 rounded-xl text-xs font-bold bg-[#1B6678] hover:bg-[#155767] text-white">
+              Buka di Input Nilai →
+            </button>
+          </div>
+        </div>
+      `);
+
+      document.getElementById("audit-modal-close").onclick = closeModal;
+      document.getElementById("audit-modal-ok").onclick = closeModal;
+      document.getElementById("audit-modal-open-input").onclick = async () => {
+        closeModal();
+        state.activeMenu = "admin-nilai";
+        state.adminNilaiSubTab = "input";
+        state.gradeKelasId = kelasId;
+        state.gradeMapelId = mapelId;
+        await loadGradesForWorkspace();
+      };
+    }
+
     const DataService = {
       async fetchAllCoreData() {
         if (IS_PREVIEW) {
@@ -1685,15 +2460,23 @@
 
       async saveNilaiDoc(kelasObj, mapelObj, modeAsas, scoresMap, lockMeta = null) {
         const docId = `${kelasObj.id}__${mapelObj.id}`;
+        const nowStr = new Date().toLocaleString("id-ID");
+        const editorNama = String(state.session?.nama || "Guru");
+        const editorKode = String(state.session?.identifier || "");
+        const editorRole = String(state.session?.role || "Guru");
         const payload = {
-          kelasId: kelasObj.id,
-          kelasNama: kelasObj.nama,
-          mapelId: mapelObj.id,
-          mapelNama: mapelObj.nama,
-          tipeMapel: mapelObj.tipe,
-          guruPenginput: state.session?.nama || "Guru",
-          modeAsas,
-          scores: scoresMap,
+          kelasId: String(kelasObj.id || ""),
+          kelasNama: String(kelasObj.nama || kelasObj.id || ""),
+          mapelId: String(mapelObj.id || ""),
+          mapelNama: String(mapelObj.nama || mapelObj.id || ""),
+          tipeMapel: String(mapelObj.tipe || "Kustom"),
+          guruPenginput: editorNama,
+          lastUpdatedByNama: editorNama,
+          lastUpdatedByKode: editorKode,
+          lastUpdatedByRole: editorRole,
+          lastUpdatedAt: nowStr,
+          modeAsas: String(modeAsas || "Benar"),
+          scores: scoresMap || {},
         };
 
         if (lockMeta) {
@@ -1701,6 +2484,8 @@
           payload.lockedByGuru = lockMeta.lockedByGuru || "";
           payload.lockedByKode = lockMeta.lockedByKode || "";
           payload.lockedAt = lockMeta.lockedAt || "";
+        } else if (state.session?.role !== "Admin" && !isKonsentrasiKeahlianMapel(mapelObj)) {
+          payload.isLocked = false;
         }
 
         if (IS_PREVIEW) {
@@ -1719,6 +2504,10 @@
       },
 
       async saveMigrasiBatch(kelasObj, batchItems) {
+        const nowStr = new Date().toLocaleString("id-ID");
+        const editorNama = String(state.session?.nama || "Administrator (Migrasi)");
+        const editorKode = String(state.session?.identifier || "");
+        const editorRole = String(state.session?.role || "Admin");
         if (IS_PREVIEW) {
           batchItems.forEach((item) => {
             const docId = `${kelasObj.id}__${item.mapelObj.id}`;
@@ -1731,7 +2520,11 @@
               mapelId: item.mapelObj.id,
               mapelNama: item.mapelObj.nama,
               tipeMapel: item.mapelObj.tipe,
-              guruPenginput: prev.guruPenginput || state.session?.nama || "Administrator (Migrasi)",
+              guruPenginput: prev.guruPenginput || editorNama,
+              lastUpdatedByNama: editorNama,
+              lastUpdatedByKode: editorKode,
+              lastUpdatedByRole: editorRole,
+              lastUpdatedAt: nowStr,
               modeAsas: prev.modeAsas || "Benar",
               scores: item.scoresMap,
             };
@@ -1751,7 +2544,11 @@
               mapelId: item.mapelObj.id,
               mapelNama: item.mapelObj.nama,
               tipeMapel: item.mapelObj.tipe,
-              guruPenginput: prev.guruPenginput || state.session?.nama || "Administrator (Migrasi)",
+              guruPenginput: prev.guruPenginput || editorNama,
+              lastUpdatedByNama: editorNama,
+              lastUpdatedByKode: editorKode,
+              lastUpdatedByRole: editorRole,
+              lastUpdatedAt: nowStr,
               modeAsas: prev.modeAsas || "Benar",
               scores: item.scoresMap,
               updatedAt: serverTimestamp(),
@@ -2031,13 +2828,38 @@
       return v !== undefined && v !== null && String(v).trim() !== "";
     }
 
+    function formatNilaiAuditInfo(docItem) {
+      if (!docItem) return null;
+      const nama = String(docItem.lastUpdatedByNama || docItem.guruPenginput || "").trim();
+      const kode = String(docItem.lastUpdatedByKode || "").trim();
+      const role = String(docItem.lastUpdatedByRole || "").trim();
+      let waktu = String(docItem.lastUpdatedAt || "").trim();
+      if (!waktu && docItem.updatedAt) {
+        try {
+          if (typeof docItem.updatedAt.toDate === "function") {
+            waktu = docItem.updatedAt.toDate().toLocaleString("id-ID");
+          } else if (typeof docItem.updatedAt.seconds === "number") {
+            waktu = new Date(docItem.updatedAt.seconds * 1000).toLocaleString("id-ID");
+          }
+        } catch (_) {}
+      }
+      if (!nama && !waktu) return null;
+      return {
+        nama: nama || "Guru",
+        kode,
+        role,
+        waktu,
+      };
+    }
+
     function isMurniAsasActuallyFilled(scoreEntry, mapelObj) {
       if (!scoreEntry) return false;
       const isProd = mapelObj?.tipe === "Produktif";
       const murniStr = String(scoreEntry.murniAsas ?? "").trim();
       const murniNum = parseFloat(murniStr);
       if (isProd) {
-        return murniStr !== "" && !isNaN(murniNum) && murniNum > 0;
+        return (murniStr !== "" && !isNaN(murniNum) && (murniNum > 0 || scoreEntry.asasTouched === true))
+          || isNonEmptyVal(scoreEntry.perbaikan);
       }
       const pgFilled = isNonEmptyVal(scoreEntry.pgAsas);
       const essaiFilled =
@@ -2048,15 +2870,25 @@
             const n = parseFloat(x);
             return !isNaN(n) && n > 0;
           });
-      return pgFilled || essaiFilled || (murniStr !== "" && !isNaN(murniNum) && murniNum > 0);
+      const perbaikanFilled = isNonEmptyVal(scoreEntry.perbaikan);
+      return pgFilled || essaiFilled || perbaikanFilled || (murniStr !== "" && !isNaN(murniNum) && murniNum > 0);
     }
 
     // Aturan Ketuntasan Pengisian Nilai:
     // - TUNTAS (100%): Tugas 4, Tugas 5, dan Murni ASAS sudah terisi untuk seluruh siswa.
     // - BELUM TUNTAS (50%): Hanya Tugas 1, Tugas 2, dan ASTS saja yang terisi.
-    function evaluateGradeCompletion(docItem, totalSiswa, mapelObj) {
-      const scoresList = docItem?.scores ? Object.values(docItem.scores).filter(Boolean) : [];
-      const denom = totalSiswa > 0 ? totalSiswa : scoresList.length;
+    function evaluateGradeCompletion(docItem, totalSiswa, mapelObj, siswaList = null) {
+      let scoresList = [];
+      if (Array.isArray(siswaList) && siswaList.length > 0 && docItem?.scores) {
+        scoresList = siswaList
+          .map((s) => getStudentScoreEntry(docItem.scores, s))
+          .filter(Boolean);
+      } else {
+        scoresList = docItem?.scores ? Object.values(docItem.scores).filter(Boolean) : [];
+      }
+      const denom = Array.isArray(siswaList) && siswaList.length > 0
+        ? siswaList.length
+        : (totalSiswa > 0 ? totalSiswa : scoresList.length);
       if (denom === 0 || scoresList.length === 0) {
         return {
           status: "empty",
@@ -2165,13 +2997,15 @@
           .forEach((m) => {
             const docItem = nilaiMap.get(`${c.id}__${m.id}`) || null;
             const totalS = c.siswa?.length || 0;
-            const evalRes = evaluateGradeCompletion(docItem, totalS, m);
+            const evalRes = evaluateGradeCompletion(docItem, totalS, m, c.siswa || null);
+            const auditInfo = formatNilaiAuditInfo(docItem);
             items.push({
               kelasId: c.id,
               kelasNama: c.nama,
               mapelId: m.id,
               mapelNama: m.nama,
               isLocked: Boolean(docItem?.isLocked),
+              auditInfo,
               ...evalRes,
             });
           });
@@ -2209,7 +3043,7 @@
         relMapels.forEach((m) => {
           totalPairs++;
           const docItem = nilaiMap.get(`${k.id}__${m.id}`) || null;
-          const ev = evaluateGradeCompletion(docItem, totalS, m);
+          const ev = evaluateGradeCompletion(docItem, totalS, m, k.siswa || null);
           percentSum += ev.percent;
           if (ev.status === "tuntas") tuntasCount++;
           else if (ev.status === "partial_50") partial50Count++;
@@ -3813,7 +4647,8 @@
                             return `<td class="px-2.5 sm:px-3 py-2.5 sm:py-3 text-center border-r bg-slate-50/70 text-slate-300 font-bold" title="Mapel ini tidak tersedia di kelas ${esc(k.nama)}">—</td>`;
                           }
                           const docItem = nilaiMap.get(`${k.id}__${m.id}`) || null;
-                          const ev = evaluateGradeCompletion(docItem, totalSiswaKelas, m);
+                          const ev = evaluateGradeCompletion(docItem, totalSiswaKelas, m, k.siswa || null);
+                          const audit = formatNilaiAuditInfo(docItem);
                           const lockTag = docItem?.isLocked ? ` 🔒` : "";
                           const pillCls =
                             ev.status === "tuntas"
@@ -3823,7 +4658,13 @@
                               : ev.status === "in_progress"
                               ? "bg-blue-100 text-blue-700"
                               : "bg-slate-100 text-slate-500";
-                          return `<td class="px-2 sm:px-3 py-2.5 sm:py-3 text-center border-r" title="${esc(ev.detail)}${docItem?.lockedByGuru ? ` • Dikunci oleh ${esc(docItem.lockedByGuru)}` : ""}"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${pillCls}">${esc(ev.shortLabel)}${lockTag}</span></td>`;
+                          const tooltipText = [
+                            ev.detail,
+                            audit ? `Terakhir diisi: ${audit.nama}${audit.waktu ? ` (${audit.waktu})` : ""}` : "",
+                            docItem?.lockedByGuru ? `Dikunci oleh: ${docItem.lockedByGuru}` : "",
+                          ].filter(Boolean).join(" • ");
+                          const shortEditor = audit?.nama ? audit.nama.split(",")[0].trim() : "";
+                          return `<td class="px-2 sm:px-3 py-2 sm:py-2.5 text-center border-r cursor-pointer hover:bg-blue-50/70 transition" data-audit-kelas="${esc(k.id)}" data-audit-mapel="${esc(m.id)}" title="${esc(tooltipText)}"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${pillCls}">${esc(ev.shortLabel)}${lockTag}</span>${shortEditor ? `<div class="text-[9px] text-slate-500 font-semibold truncate max-w-[105px] mx-auto mt-0.5">${esc(shortEditor)}</div>` : ""}</td>`;
                         }).join("")}
                       </tr>
                     `;
@@ -4822,9 +5663,9 @@
           const scoresMap = { ...(existingDoc?.scores || {}) };
           const isProduktif = mapelObj.tipe === "Produktif";
 
-          gd.rows.forEach((r) => {
-            const key = String(r.nis || r.nisn || "").trim();
-            if (!key) return;
+          const usedMigKeys = new Set();
+          gd.rows.forEach((r, rIdx) => {
+            const key = getStudentScoreKey(r, rIdx, usedMigKeys);
 
             const prev = getStudentScoreEntry(scoresMap, r) || {};
             const v = r.values[mapelObj.id] || { tugas1: "", tugas2: "", asts: "" };
@@ -5424,9 +6265,16 @@
 
           <!-- Status Pengisian Real-Time (Tuntas vs 50% T1/T2/ASTS) -->
           <div id="grade-live-status-banner" class="p-3.5 rounded-2xl border ${liveStatusBannerCls} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-            <div class="flex items-start sm:items-center gap-2.5 min-w-0">
-              <span id="grade-live-status-pill" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${liveBadgeCls}">${esc(liveEval.label)}</span>
-              <span id="grade-live-status-detail" class="text-[11px] leading-relaxed">${esc(liveEval.detail)}</span>
+            <div class="space-y-1 min-w-0">
+              <div class="flex items-start sm:items-center gap-2.5 min-w-0 flex-wrap">
+                <span id="grade-live-status-pill" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${liveBadgeCls}">${esc(liveEval.label)}</span>
+                <span id="grade-live-status-detail" class="text-[11px] leading-relaxed">${esc(liveEval.detail)}</span>
+              </div>
+              <div id="grade-last-editor-info" class="text-[11px] opacity-90 font-semibold ${state.gradeAuditInfo?.nama ? "" : "hidden"}">
+                ${state.gradeAuditInfo?.nama
+                  ? `👤 Terakhir diisi oleh: <strong>${esc(state.gradeAuditInfo.nama)}</strong>${state.gradeAuditInfo.kode ? ` (<span class="font-mono">${esc(state.gradeAuditInfo.kode)}</span>)` : ""}${state.gradeAuditInfo.role ? ` • ${esc(state.gradeAuditInfo.role)}` : ""}${state.gradeAuditInfo.waktu ? ` — ${esc(state.gradeAuditInfo.waktu)}` : ""}`
+                  : ""}
+              </div>
             </div>
             <div class="inline-flex bg-white/80 p-1 rounded-xl border border-slate-200/80 gap-1 shrink-0 self-end sm:self-center">
               <button type="button" data-grade-view-mode="card" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition ${isCardMode ? "bg-[#0A367F] text-white shadow-xs" : "text-slate-600 hover:text-slate-900"}">
@@ -5446,20 +6294,42 @@
 
           <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
             ${!isProduktif ? `
-              <div class="px-4 py-3.5 bg-blue-50/80 border-b border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="px-4 py-3.5 bg-blue-50/80 border-b border-blue-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-xs font-extrabold text-blue-900 truncate">Mode Analisis PG — ${responsiveMapelLabel(activeMapel?.nama || "")}</div>
                   <div class="text-[11px] text-blue-700">PG: <strong>${activeMapel?.jumlahPg ?? 30} soal</strong> (${activeMapel?.bobotPg ?? 2}/soal) • Essai: <strong>${jmlEssai} soal</strong> (Maks ${skorMaxEs}/soal)</div>
                 </div>
-                <select id="select-grade-mode" ${asasEditable ? "" : "disabled"} class="px-3.5 py-2 rounded-xl border border-blue-300 bg-white text-xs font-extrabold text-blue-900 outline-none disabled:opacity-60">
-                  <option value="Benar" ${state.gradeModeAsas === "Benar" ? "selected" : ""}>Tulis Nomor Benar</option>
-                  <option value="Salah" ${state.gradeModeAsas === "Salah" ? "selected" : ""}>Tulis Nomor Salah</option>
-                  <option value="FastTrack" ${state.gradeModeAsas === "FastTrack" ? "selected" : ""}>Fast Track (Jumlah Benar)</option>
-                </select>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="select-grade-mode" ${asasEditable ? "" : "disabled"} class="px-3.5 py-2 rounded-xl border border-blue-300 bg-white text-xs font-extrabold text-blue-900 outline-none disabled:opacity-60">
+                    <option value="Benar" ${state.gradeModeAsas === "Benar" ? "selected" : ""}>Tulis Nomor Benar</option>
+                    <option value="Salah" ${state.gradeModeAsas === "Salah" ? "selected" : ""}>Tulis Nomor Salah</option>
+                    <option value="FastTrack" ${state.gradeModeAsas === "FastTrack" ? "selected" : ""}>Fast Track (Jumlah Benar)</option>
+                  </select>
+                  <button type="button" id="btn-export-grade-xls" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5">
+                    <span>📊 Export XLS</span>
+                  </button>
+                  ${asasEditable || tugasEditable ? `
+                    <button type="button" id="btn-import-grade-xls" class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5">
+                      <span>📥 Import XLS</span>
+                    </button>
+                  ` : ""}
+                </div>
               </div>
             ` : `
-              <div class="px-4 py-3 bg-purple-50/80 border-b border-purple-200/80 text-xs text-purple-900 font-bold">
-                Mapel Tipe Produktif (${responsiveMapelLabel(activeMapel?.nama || "")}): Kolom Nilai ASAS diisi langsung secara numerik (0–100).
+              <div class="px-4 py-3 bg-purple-50/80 border-b border-purple-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="text-xs text-purple-900 font-bold">
+                  Mapel Tipe Produktif (${responsiveMapelLabel(activeMapel?.nama || "")}): Kolom Nilai ASAS diisi langsung secara numerik (0–100).
+                </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                  <button type="button" id="btn-export-grade-xls" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5">
+                    <span>📊 Export XLS</span>
+                  </button>
+                  ${asasEditable || tugasEditable ? `
+                    <button type="button" id="btn-import-grade-xls" class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5">
+                      <span>📥 Import XLS</span>
+                    </button>
+                  ` : ""}
+                </div>
               </div>
             `}
 
@@ -5601,8 +6471,10 @@
               lockedAt: existingDoc.lockedAt || "",
             }
           : null;
+        state.gradeAuditInfo = formatNilaiAuditInfo(existingDoc);
 
-        const jmlEssai = mapelObj.tipe === "Produktif" ? 0 : Math.max(0, Number(mapelObj.jumlahEssai ?? 5));
+        const isProd = mapelObj.tipe === "Produktif";
+        const jmlEssai = isProd ? 0 : Math.max(0, Number(mapelObj.jumlahEssai ?? 5));
         const scoresMap = existingDoc?.scores || {};
         const internalStudents = Array.isArray(kelasObj.siswa) ? kelasObj.siswa : [];
 
@@ -5613,6 +6485,7 @@
             ? rawEs.split(",").map((x) => x.trim())
             : [];
           const essaiArr = Array.from({ length: jmlEssai }, (_, i) => parsedEs[i] || "0");
+          const asasTouched = Boolean(saved.asasTouched) || (String(saved.murniAsas ?? "").trim() !== "" && Number(saved.murniAsas) > 0);
 
           const row = {
             nis: s.nis || "",
@@ -5626,7 +6499,8 @@
             pgAsas: saved.pgAsas ?? "",
             essaiAsas: essaiArr.join(","),
             essaiArr,
-            murniAsas: saved.murniAsas ?? "0",
+            murniAsas: isProd ? (asasTouched ? String(saved.murniAsas ?? "") : "") : (saved.murniAsas ?? "0"),
+            asasTouched,
             perbaikan: saved.perbaikan ?? "",
             ketuntasan: saved.ketuntasan ?? "TIDAK TUNTAS",
             nilaiAkhir: saved.nilaiAkhir ?? "0",
@@ -5916,6 +6790,11 @@
                             <div class="h-full rounded-full ${barColor}" style="width: ${it.percent}%"></div>
                           </div>
                           <div class="text-[10px] text-slate-500 mt-1 leading-snug">${esc(it.detail)}</div>
+                          ${it.auditInfo?.nama ? `
+                            <div class="text-[10px] text-blue-700 font-semibold mt-0.5 truncate">
+                              👤 Terakhir diisi: ${esc(it.auditInfo.nama)}${it.auditInfo.waktu ? ` (${esc(it.auditInfo.waktu)})` : ""}
+                            </div>
+                          ` : ""}
                         </td>
                         <td class="px-3 sm:px-4 py-3 text-right whitespace-nowrap">
                           <button type="button" data-guru-quick-input="${esc(it.kelasId)}" data-guru-quick-mapel="${esc(it.mapelId)}" class="px-3 py-1.5 rounded-xl ${it.status === "tuntas" ? "bg-slate-100 hover:bg-slate-200 text-slate-700" : "bg-[#0A367F] hover:bg-[#082A66] text-white"} text-[11px] font-bold transition">
@@ -7904,6 +8783,14 @@
         });
       });
 
+      document.querySelectorAll("[data-audit-kelas]").forEach((cell) => {
+        cell.addEventListener("click", () => {
+          const kId = cell.dataset.auditKelas;
+          const mId = cell.dataset.auditMapel;
+          if (kId && mId) openNilaiAuditModal(kId, mId);
+        });
+      });
+
       const syncAllNisnForClasses = async (targetClasses) => {
         let totalSynced = 0;
         let updatedClasses = 0;
@@ -8693,15 +9580,37 @@
         state.gradeKelasId = e.target.value;
         state.gradeLoaded = false;
         state.gradeLockInfo = null;
+        state.gradeAuditInfo = null;
         renderApp();
       });
       document.getElementById("select-grade-mapel")?.addEventListener("change", (e) => {
         state.gradeMapelId = e.target.value;
         state.gradeLoaded = false;
         state.gradeLockInfo = null;
+        state.gradeAuditInfo = null;
         renderApp();
       });
       document.getElementById("btn-load-grades")?.addEventListener("click", () => loadGradesForWorkspace());
+
+      document.getElementById("btn-export-grade-xls")?.addEventListener("click", () => {
+        const kelasObj = state.kelasList.find((k) => k.id === state.gradeKelasId);
+        const mapelObj = state.mapelList.find((m) => m.id === state.gradeMapelId);
+        if (!kelasObj || !mapelObj) return;
+        downloadGradeWorkspaceXls(kelasObj, mapelObj, state.gradeModeAsas, state.gradeStudents);
+        showToast("Template Excel (.xls) berhasil diunduh.", "success");
+      });
+
+      document.getElementById("btn-import-grade-xls")?.addEventListener("click", () => {
+        const kelasObj = state.kelasList.find((k) => k.id === state.gradeKelasId);
+        const mapelObj = state.mapelList.find((m) => m.id === state.gradeMapelId);
+        if (!kelasObj || !mapelObj) return;
+        const isAdminOverride = state.session?.role === "Admin";
+        const isLockable = isKonsentrasiKeahlianMapel(mapelObj);
+        const lockedForTeacher = !isAdminOverride && isLockable && Boolean(state.gradeLockInfo?.isLocked);
+        const tugasEditable = !lockedForTeacher && (isAdminOverride || isScheduleOpen(state.settings.tugasBuka, state.settings.tugasTutup));
+        const asasEditable = !lockedForTeacher && (isAdminOverride || isScheduleOpen(state.settings.asasBuka, state.settings.asasTutup));
+        openImportGradeModal(kelasObj, mapelObj, tugasEditable, asasEditable);
+      });
 
       document.getElementById("btn-admin-toggle-grade-lock")?.addEventListener("click", async () => {
         const kelasObj = state.kelasList.find((k) => k.id === state.gradeKelasId);
@@ -8740,10 +9649,11 @@
         const mapelObj = state.mapelList.find((m) => m.id === state.gradeMapelId);
         if (!mapelObj) return;
         const liveScoresObj = {};
+        const usedKeys = new Set();
         state.gradeStudents.forEach((r, i) => {
-          liveScoresObj[r.nis || r.nisn || String(i)] = r;
+          liveScoresObj[getStudentScoreKey(r, i, usedKeys)] = r;
         });
-        const ev = evaluateGradeCompletion({ scores: liveScoresObj }, state.gradeStudents.length, mapelObj);
+        const ev = evaluateGradeCompletion({ scores: liveScoresObj }, state.gradeStudents.length, mapelObj, state.gradeStudents);
         const pillEl = document.getElementById("grade-live-status-pill");
         const detailEl = document.getElementById("grade-live-status-detail");
         if (pillEl) {
@@ -8785,16 +9695,21 @@
       };
 
       document.querySelectorAll("[data-grade-field]").forEach((inp) => {
-        inp.addEventListener("input", () => {
+        const syncInputVal = () => {
           const idx = Number(inp.dataset.gradeIdx);
           const field = inp.dataset.gradeField;
           const row = state.gradeStudents[idx];
           const mapelObj = state.mapelList.find((m) => m.id === state.gradeMapelId);
           if (!row) return;
           row[field] = inp.value;
+          if (field === "murniAsas" && mapelObj?.tipe === "Produktif") {
+            row.asasTouched = String(inp.value ?? "").trim() !== "";
+          }
           computeRowGrades(row, mapelObj);
           refreshGradeRowCells(idx, row);
-        });
+        };
+        inp.addEventListener("input", syncInputVal);
+        inp.addEventListener("change", syncInputVal);
 
         inp.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
@@ -8828,6 +9743,9 @@
         const kelasObj = state.kelasList.find((k) => k.id === state.gradeKelasId);
         const mapelObj = state.mapelList.find((m) => m.id === state.gradeMapelId);
         if (!kelasObj || !mapelObj) return;
+        if (!Array.isArray(state.gradeStudents) || state.gradeStudents.length === 0) {
+          return showToast("Tidak ada data siswa di kelas ini untuk disimpan.", "warning");
+        }
 
         const isAdminOverride = state.session?.role === "Admin";
         const isLockable = isKonsentrasiKeahlianMapel(mapelObj);
@@ -8857,24 +9775,26 @@
           }
 
           const scoresMap = {};
-          state.gradeStudents.forEach((r) => {
-            const key = String(r.nis || r.nisn || "").trim();
-            if (!key) return;
+          const usedKeys = new Set();
+          state.gradeStudents.forEach((r, rIdx) => {
+            const key = getStudentScoreKey(r, rIdx, usedKeys);
+            computeRowGrades(r, mapelObj);
             scoresMap[key] = {
-              nis: r.nis || "",
-              nisn: r.nisn || "",
-              nama: r.nama,
-              tugas1: r.tugas1,
-              tugas2: r.tugas2,
-              asts: r.asts,
-              tugas4: r.tugas4,
-              tugas5: r.tugas5,
-              pgAsas: r.pgAsas,
-              essaiAsas: r.essaiAsas,
-              murniAsas: r.murniAsas,
-              perbaikan: r.perbaikan,
-              ketuntasan: r.ketuntasan,
-              nilaiAkhir: r.nilaiAkhir,
+              nis: String(r.nis || ""),
+              nisn: String(r.nisn || ""),
+              nama: String(r.nama || ""),
+              tugas1: r.tugas1 ?? "",
+              tugas2: r.tugas2 ?? "",
+              asts: r.asts ?? "",
+              tugas4: r.tugas4 ?? "",
+              tugas5: r.tugas5 ?? "",
+              pgAsas: r.pgAsas ?? "",
+              essaiAsas: r.essaiAsas ?? "",
+              murniAsas: r.murniAsas ?? "0",
+              asasTouched: Boolean(r.asasTouched),
+              perbaikan: r.perbaikan ?? "",
+              ketuntasan: r.ketuntasan ?? "TIDAK TUNTAS",
+              nilaiAkhir: r.nilaiAkhir ?? "0",
             };
           });
 
@@ -8890,6 +9810,12 @@
           }
 
           await DataService.saveNilaiDoc(kelasObj, mapelObj, state.gradeModeAsas, scoresMap, lockMeta);
+          state.gradeAuditInfo = {
+            nama: String(state.session?.nama || "Guru"),
+            kode: String(state.session?.identifier || ""),
+            role: String(state.session?.role || "Guru"),
+            waktu: new Date().toLocaleString("id-ID"),
+          };
           showToast(
             !isAdminOverride && isLockable
               ? `Nilai ${mapelObj.nama} disimpan & dikunci otomatis untuk kelas ${kelasObj.nama}!`
@@ -8897,7 +9823,15 @@
             "success"
           );
         } catch (err) {
-          showToast(err.message || "Gagal menyimpan nilai.", "error");
+          const msg = String(err?.message || "");
+          if (err?.code === "permission-denied" || /permission/i.test(msg)) {
+            showToast(
+              "Izin ditolak Firestore. Pastikan Rules Firebase terbaru sudah di-Publish, atau cek apakah dokumen kelas ini terkunci Admin.",
+              "error"
+            );
+          } else {
+            showToast(msg || "Gagal menyimpan nilai.", "error");
+          }
         } finally {
           state.gradeSaving = false;
           renderApp();
